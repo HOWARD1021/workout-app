@@ -7,6 +7,7 @@ name = "workout-app"
 account_id = "63198f63d50664023e78af2d617cea07"
 compatibility_date = "2025-01-01"
 compatibility_flags = ["nodejs_compat", "global_fetch_strictly_public"]
+keep_vars = true
 main = ".open-next/worker.js"
 
 # Assets configuration
