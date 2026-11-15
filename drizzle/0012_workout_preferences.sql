@@ -1,0 +1,4 @@
+CREATE TABLE IF NOT EXISTS workout_preferences (
+  user_id TEXT PRIMARY KEY NOT NULL REFERENCES user(id) ON DELETE CASCADE,
+  preferences TEXT NOT NULL
+);
