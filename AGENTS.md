@@ -1,5 +1,9 @@
 # Agent Notes
 
+擁有者的主代理須在工作階段開始時，透過支援的技能探索載入並遵循 agentflow，尊重明確的停用指示。若無法取得技能，請回報；不得假設路徑或自行安裝。受委派代理只執行指派工作，不啟動 agentflow。
+
+所有專案代理與審查者在工作或審查前，須讀取已解析 agentflow 技能的 `references/project-rules.md` 或主代理提供的完整原文，再讀取 `.agentflow/rules.md`（若存在）。無法取得共用基準時，回報缺漏並延後共用紀錄寫入與不變條件／審查驗收；可繼續獨立且已授權的工作。讀取規則不會啟動 agentflow。
+
 This project deploys to Cloudflare Workers through OpenNext. Treat these notes as
 operational invariants before changing, diagnosing, or deploying production code.
 
