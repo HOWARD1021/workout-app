@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import { I18nProvider } from "@/lib/i18n";
+import WorkoutSessionProvider from "@/components/WorkoutSessionProvider";
 import { Toaster } from "@/components/ui/sonner";
 
 const geistSans = Geist({
@@ -82,7 +83,7 @@ export default function RootLayout({
           />
         )}
         <I18nProvider>
-          {children}
+          <WorkoutSessionProvider>{children}</WorkoutSessionProvider>
           <Toaster position="top-center" richColors />
         </I18nProvider>
       </body>

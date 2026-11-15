@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useSyncExternalStore } from "react";
+import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -279,6 +280,7 @@ function SortableExerciseCard({
 }
 
 export default function WorkoutLogger() {
+  const router = useRouter();
   const workout = useWorkout();
 
   const {
@@ -297,7 +299,6 @@ export default function WorkoutLogger() {
     updateBlockNote,
     reorderBlocks,
     finishWorkout,
-    requestCloseWorkout,
     restTimer,
     isRestTimerRunning,
     isRestTimerExpanded,
@@ -436,15 +437,34 @@ export default function WorkoutLogger() {
             <Button
               variant="ghost"
               size="sm"
-              onClick={requestCloseWorkout}
-              aria-label="Close"
+              onClick={() => router.push("/")}
+              aria-label="返回"
+              disabled={isFinishing}
             >
               <ArrowLeft className="h-4 w-4 mr-1" />
-              Close
+              返回
             </Button>
-            <div className="flex items-center gap-2 rounded-full bg-[#ededf0] px-3 py-1.5 text-[#111111]">
-              <Clock className="h-4 w-4" />
-              <span className="font-mono text-lg">{formatTime(elapsedTime)}</span>
+            <div className="flex min-w-0 flex-col items-center gap-1.5 sm:flex-row sm:gap-2">
+              <div
+                aria-label="總訓練時間"
+                className="flex items-center gap-1.5 rounded-full bg-[#ededf0] px-2.5 py-1.5 text-[#111111]"
+              >
+                <Clock className="h-4 w-4 shrink-0" />
+                <span className="font-mono text-base tabular-nums sm:text-lg">{formatTime(elapsedTime)}</span>
+              </div>
+              {isRestTimerRunning && restTimer !== null && (
+                <button
+                  type="button"
+                  aria-label="休息倒數，開啟控制"
+                  onClick={() => setIsRestTimerExpanded(true)}
+                  className="flex items-center gap-1.5 rounded-full bg-red-50 px-2.5 py-1.5 text-red-700 transition-colors hover:bg-red-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-700"
+                >
+                  <Timer className="h-4 w-4 shrink-0" />
+                  <span className="font-mono text-base font-bold tabular-nums sm:text-lg">
+                    {Math.floor(restTimer / 60)}:{(restTimer % 60).toString().padStart(2, "0")}
+                  </span>
+                </button>
+              )}
             </div>
             <Button
               className="bg-[#111111] text-white hover:bg-[#242424]"
@@ -681,29 +701,15 @@ export default function WorkoutLogger() {
         </Button>
       </div>
 
-      {/* Rest Timer */}
-      {isRestTimerRunning && restTimer !== null && (
-        isRestTimerExpanded ? (
-          <RestTimerDialog
-            restTimer={restTimer}
-            defaultRestTime={defaultRestTime}
-            onAddTime={(seconds) => addRestTime(seconds)}
-            onSkip={stopRestTimer}
-            onMinimize={() => setIsRestTimerExpanded(false)}
-          />
-        ) : (
-          <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50">
-            <button
-              onClick={() => setIsRestTimerExpanded(true)}
-              className="flex items-center gap-2 rounded-full bg-[#111111] px-4 py-2 text-white shadow-lg transition-colors hover:bg-[#242424]"
-            >
-              <Timer className="h-5 w-5" />
-              <span className="font-bold font-mono text-lg">
-                {Math.floor(restTimer / 60)}:{(restTimer % 60).toString().padStart(2, "0")}
-              </span>
-            </button>
-          </div>
-        )
+      {/* Rest controls; the countdown stays in the sticky header. */}
+      {isRestTimerRunning && restTimer !== null && isRestTimerExpanded && (
+        <RestTimerDialog
+          restTimer={restTimer}
+          defaultRestTime={defaultRestTime}
+          onAddTime={(seconds) => addRestTime(seconds)}
+          onSkip={stopRestTimer}
+          onMinimize={() => setIsRestTimerExpanded(false)}
+        />
       )}
 
       {/* Exercise Image Dialog */}

@@ -80,7 +80,7 @@ vi.mock("@/lib/db", () => {
 });
 
 describe("workouts API", () => {
-  it("uses D1 batch writes instead of an unsupported explicit transaction", async () => {
+  it("keeps multi-row log inserts below the D1 parameter limit", async () => {
     const { POST } = await import("@/app/api/workouts/route");
 
     const response = await POST(
@@ -90,21 +90,33 @@ describe("workouts API", () => {
           id: "submission-1",
           started_at: workoutRow.startedAt,
           ended_at: workoutRow.endedAt,
-          logs: [
-            {
-              exercise_id: "exercise-1",
-              set_order: 1,
-              weight: 50,
-              reps: 8,
-            },
-          ],
+          logs: Array.from({ length: 15 }, (_, index) => ({
+            exercise_id: "exercise-1",
+            set_order: index + 1,
+            weight: 50,
+            reps: 8,
+          })),
         }),
       })
     );
 
     expect(response.status).toBe(200);
     expect(batch).toHaveBeenCalledTimes(2);
-    expect(batch.mock.calls[0][0]).toHaveLength(2);
+    expect(batch.mock.calls[0][0]).toHaveLength(3);
+    expect(batch.mock.calls[0][0]).toEqual([
+      expect.objectContaining({ table: tables.workouts }),
+      expect.objectContaining({
+        table: tables.workoutLogs,
+        values: expect.arrayContaining([expect.any(Object)]),
+      }),
+      expect.objectContaining({
+        table: tables.workoutLogs,
+        values: [expect.any(Object)],
+      }),
+    ]);
+    expect(
+      (batch.mock.calls[0][0][1] as { values: unknown[] }).values
+    ).toHaveLength(14);
     await expect(response.json()).resolves.toEqual({
       ...workoutRow,
       skippedLogs: 0,

@@ -3,7 +3,7 @@
 import { Suspense, useEffect } from "react";
 import WorkoutLogger from "@/components/WorkoutLogger";
 import WorkoutComplete from "@/components/WorkoutComplete";
-import { WorkoutProvider, useWorkout } from "@/contexts/WorkoutContext";
+import { useWorkout } from "@/contexts/WorkoutContext";
 import { useSearchParams, useRouter } from "next/navigation";
 import { useSession } from "@/lib/auth-client";
 
@@ -67,9 +67,7 @@ export default function LogPage() {
           Checking sign-in...
         </div>
       ) : (
-        <WorkoutProvider key={session.user.id} userId={session.user.id}>
-          <LogPageContent />
-        </WorkoutProvider>
+        <LogPageContent />
       )}
     </Suspense>
   );

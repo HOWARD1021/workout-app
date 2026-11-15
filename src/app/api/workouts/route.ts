@@ -35,9 +35,12 @@ type WorkoutBody = {
   logs?: WorkoutLogInput[];
 };
 
-// Each workout log insert binds seven values. Cloudflare D1 allows at most
-// 100 bound parameters per statement, so 14 rows is the largest safe chunk.
-const WORKOUT_LOGS_PER_INSERT = 14;
+// D1 allows 100 bound parameters per statement; each log insert binds seven.
+const D1_MAX_BOUND_PARAMS = 100;
+const WORKOUT_LOG_BOUND_PARAMS = 7;
+const MAX_LOGS_PER_INSERT = Math.floor(
+  D1_MAX_BOUND_PARAMS / WORKOUT_LOG_BOUND_PARAMS
+);
 
 class WorkoutSaveFailure extends Error {
   constructor(
@@ -337,23 +340,29 @@ export async function POST(request: Request) {
 
     try {
       // D1 does not support Drizzle's explicit BEGIN/COMMIT in a Worker. Keep
-      // the workout and every log chunk in one batch for atomic persistence.
-      const logInserts = [];
-      for (let offset = 0; offset < logs.length; offset += WORKOUT_LOGS_PER_INSERT) {
-        logInserts.push(
-          db.insert(workoutLogs).values(
-            logs.slice(offset, offset + WORKOUT_LOGS_PER_INSERT).map((log) => ({
-              workoutId: workoutSubmissionId,
-              exerciseId: log.exercise_id,
-              setOrder: log.set_order,
-              weight: log.weight,
-              reps: log.reps,
-              note: log.note || null,
-            }))
-          )
+      // the workout and all log chunks in one batch for atomic persistence.
+      if (logs.length > 0) {
+        const logInserts = [];
+        for (let offset = 0; offset < logs.length; offset += MAX_LOGS_PER_INSERT) {
+          logInserts.push(
+            db.insert(workoutLogs).values(
+              logs.slice(offset, offset + MAX_LOGS_PER_INSERT).map((log) => ({
+                workoutId: workoutSubmissionId,
+                exerciseId: log.exercise_id,
+                setOrder: log.set_order,
+                weight: log.weight,
+                reps: log.reps,
+                note: log.note || null,
+              }))
+            )
+          );
+        }
+        await db.batch(
+          [workoutInsert, ...logInserts] as Parameters<typeof db.batch>[0]
         );
+      } else {
+        await db.batch([workoutInsert]);
       }
-      await db.batch([workoutInsert, ...logInserts]);
     } catch {
       // A concurrent duplicate may have won the same submission ID. Resolve
       // it as a replay if the record is now owned by the current user.

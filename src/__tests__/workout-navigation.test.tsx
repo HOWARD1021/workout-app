@@ -1,0 +1,59 @@
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import WorkoutSessionProvider from "@/components/WorkoutSessionProvider";
+import { useWorkout } from "@/contexts/WorkoutContext";
+import * as api from "@/lib/api";
+
+const route = vi.hoisted(() => ({ pathname: "/log" }));
+vi.mock("next/navigation", () => ({
+  usePathname: () => route.pathname,
+  useRouter: () => ({ push: vi.fn() }),
+}));
+vi.mock("@/lib/auth-client", () => ({
+  useSession: () => ({ data: { user: { id: "user-1" } }, isPending: false }),
+}));
+vi.mock("@/hooks/usePreviousExerciseData", () => ({
+  usePreviousExerciseData: () => ({ getPrevious: () => "--", fetchForExercise: vi.fn() }),
+}));
+vi.mock("@/hooks/useWorkoutTemplates", () => ({
+  useTemplateDetails: () => ({ exercises: [] }),
+  useWorkoutTemplates: () => ({ templates: [], updateTemplateUsage: vi.fn() }),
+}));
+
+function WorkoutPage() {
+  const { startWorkout, startRestTimer, restTimer, isWorkoutActive } = useWorkout();
+  return <>
+    <button onClick={() => { startWorkout(); startRestTimer(60); }}>start</button>
+    <span>{isWorkoutActive ? "active" : "inactive"}</span>
+    <span>remaining {restTimer}</span>
+  </>;
+}
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  route.pathname = "/log";
+  const storage = new Map<string, string>();
+  vi.stubGlobal("localStorage", {
+    getItem: (key: string) => storage.get(key) ?? null,
+    setItem: (key: string, value: string) => storage.set(key, value),
+    removeItem: (key: string) => storage.delete(key),
+  });
+  vi.spyOn(api.exercisesApi, "list").mockResolvedValue([]);
+});
+afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+
+it("keeps the workout and rest countdown running while browsing another page", async () => {
+  const view = render(<WorkoutSessionProvider><WorkoutPage /></WorkoutSessionProvider>);
+  await act(async () => { await Promise.resolve(); });
+  fireEvent.click(screen.getByRole("button", { name: "start" }));
+  route.pathname = "/";
+  view.rerender(<WorkoutSessionProvider><div>Dashboard</div></WorkoutSessionProvider>);
+  expect(screen.getByRole("button", { name: /運動中/ })).toBeInTheDocument();
+  await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+  expect(screen.getByRole("button", { name: /運動中/ })).toHaveTextContent("休息 0:55");
+  route.pathname = "/log";
+  view.rerender(<WorkoutSessionProvider><WorkoutPage /></WorkoutSessionProvider>);
+  expect(screen.getByText("active")).toBeInTheDocument();
+  expect(screen.getByText("remaining 55")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /運動中/ })).not.toBeInTheDocument();
+});

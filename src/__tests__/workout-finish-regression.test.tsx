@@ -5,9 +5,11 @@ import WorkoutLogger from "@/components/WorkoutLogger";
 import * as api from "@/lib/api";
 import { toast } from "sonner";
 
+const { push } = vi.hoisted(() => ({ push: vi.fn() }));
+
 vi.mock("next/navigation", () => ({
   usePathname: () => "/log",
-  useRouter: () => ({ push: vi.fn() }),
+  useRouter: () => ({ push }),
 }));
 
 vi.mock("@/hooks/usePreviousExerciseData", () => ({
@@ -47,7 +49,7 @@ const mockExercise = {
 };
 
 function FinishProbe() {
-  const { isWorkoutActive, isFinishing, completedSummary, finishWorkout } =
+  const { isWorkoutActive, isFinishing, completedSummary, finishWorkout, requestCloseWorkout } =
     useWorkout();
 
   return (
@@ -56,12 +58,14 @@ function FinishProbe() {
       <span>{isFinishing ? "saving" : "idle"}</span>
       <span>{completedSummary ? "summary-ready" : "no-summary"}</span>
       <button onClick={() => void finishWorkout()}>finish</button>
+      <button onClick={requestCloseWorkout}>close options</button>
     </div>
   );
 }
 
 describe("workout finish flow", () => {
   beforeEach(() => {
+    push.mockClear();
     vi.useFakeTimers();
     const storage = new Map<string, string>();
     vi.stubGlobal("localStorage", {
@@ -293,26 +297,23 @@ describe("workout finish flow", () => {
     );
   });
 
-  it("opens a close confirmation from the active workout logger", async () => {
+  it("returns to the dashboard without finishing or discarding the workout", async () => {
+    const createWorkout = vi.spyOn(api.workoutsApi, "create");
     render(
       <WorkoutProvider userId="user-1">
         <WorkoutLogger />
+        <FinishProbe />
       </WorkoutProvider>
     );
-
-    await act(async () => {
-      await Promise.resolve();
-    });
-
-    expect(screen.getByRole("button", { name: "Close" })).toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole("button", { name: "Close" }));
-
-    expect(
-      screen.getByRole("heading", { name: "結束此次訓練？" })
-    ).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /繼續訓練/ })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /放棄此次訓練/ })).toBeInTheDocument();
+    await act(async () => { await Promise.resolve(); });
+    fireEvent.click(screen.getByRole("button", { name: "返回" }));
+    expect(push).toHaveBeenCalledWith("/");
+    expect(createWorkout).not.toHaveBeenCalled();
+    expect(screen.getByText("active")).toBeInTheDocument();
+    expect(screen.getByText("no-summary")).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "結束此次訓練？" })).not.toBeInTheDocument();
+    const draft = JSON.parse(localStorage.getItem("workout-active-session:user-1")!);
+    expect(draft.exerciseBlocks[0].sets[0]).toMatchObject({ weight: 80, reps: 8, completed: true });
   });
 
   it("discards the active workout and clears local recovery data", async () => {
@@ -327,7 +328,7 @@ describe("workout finish flow", () => {
       await Promise.resolve();
     });
 
-    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    fireEvent.click(screen.getByRole("button", { name: "close options" }));
     fireEvent.click(screen.getByRole("button", { name: /放棄此次訓練/ }));
 
     expect(screen.getByText("inactive")).toBeInTheDocument();
@@ -357,7 +358,7 @@ describe("workout finish flow", () => {
     });
 
     expect(screen.getByRole("button", { name: "Finish" })).toBeDisabled();
-    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    fireEvent.click(screen.getByRole("button", { name: "close options" }));
     fireEvent.click(screen.getByRole("button", { name: /放棄此次訓練/ }));
 
     expect(screen.getByText("inactive")).toBeInTheDocument();
@@ -380,7 +381,7 @@ describe("workout finish flow", () => {
       await Promise.resolve();
     });
 
-    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    fireEvent.click(screen.getByRole("button", { name: "close options" }));
     fireEvent.click(screen.getByRole("button", { name: /結束並儲存/ }));
 
     await act(async () => {
