@@ -39,3 +39,8 @@ next-env.d.ts
 .worktrees/
 .agentflow/
 ag.json
+
+# Agentflow is tracked for resumable task preparation; keep generated owner claims local.
+!.agentflow/
+!.agentflow/**
+.agentflow/*.owner

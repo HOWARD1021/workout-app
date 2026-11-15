@@ -1,0 +1,86 @@
+{
+  "schema_version": 2,
+  "run_id": "workout-defaults-001",
+  "repo": "/Users/howard/workout-app",
+  "target_branch": "main",
+  "base_commit": "a123e4a5a5fc6862a0bd6d75673352974eb59b31",
+  "request": "request.md",
+  "request_sha256": "98b762d7b95d36d21ef082eaca4f1704adac3752a37c8da899d8f9f9daff74e1",
+  "authorization": {
+    "execute": true,
+    "worktrees": true,
+    "local_commits": true
+  },
+  "contracts": [
+    "AGENTS.md",
+    "docs/specs/005-rest-timer-and-workout-close.md",
+    ".agentflow/sys-invariants.md"
+  ],
+  "checks": {
+    "diff": {
+      "command": [
+        "git",
+        "diff",
+        "--check"
+      ],
+      "timeout_ms": 60000
+    },
+    "typecheck": {
+      "command": [
+        "npm",
+        "run",
+        "typecheck"
+      ],
+      "timeout_ms": 120000
+    },
+    "tests": {
+      "command": [
+        "npm",
+        "test"
+      ],
+      "timeout_ms": 240000
+    },
+    "lint": {
+      "command": [
+        "npm",
+        "run",
+        "lint"
+      ],
+      "timeout_ms": 180000
+    }
+  },
+  "integration_checks": [
+    "diff"
+  ],
+  "groups": [
+    {
+      "id": "G01",
+      "file": "group-001.md",
+      "depends_on": [],
+      "tasks": [
+        {
+          "id": "T01",
+          "allowed_paths": [
+            "drizzle/0012_workout_preferences.sql",
+            "package.json",
+            "DEPLOYMENT.md",
+            "src/lib/db/schema.ts",
+            "src/app/api/workout-preferences/route.ts",
+            "src/lib/api.ts",
+            "src/app/settings/page.tsx",
+            "src/components/UserMenu.tsx",
+            "src/contexts/WorkoutContext.tsx",
+            "src/__tests__/workout-preferences-api.test.ts",
+            "src/__tests__/workout-preferences.test.tsx",
+            "src/__tests__/workout-preferences-settings.test.tsx"
+          ],
+          "checks": [
+            "typecheck",
+            "tests",
+            "lint"
+          ]
+        }
+      ]
+    }
+  ]
+}

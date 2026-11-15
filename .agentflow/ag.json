@@ -1,7 +1,7 @@
 {
   "schema-version": 13,
   "default-editor": "vscode",
-  "next_update_date": null,
+  "next_update_date": "2026-11-17",
   "switches": {
     "ag-dir": ".agentflow",
     "auto-commit": "on",
