@@ -246,6 +246,7 @@ export function WorkoutProvider({
   const [isRestored, setIsRestored] = useState(false);
   const autoFinishTimerRef = useRef<NodeJS.Timeout | null>(null);
   const finishInProgressRef = useRef(false);
+  const templateOrderWriteChainRef = useRef(Promise.resolve());
 
   // ── Exercise list ──
   const [exercises, setExercises] = useState<Exercise[]>([]);
@@ -958,16 +959,32 @@ export function WorkoutProvider({
   }, []);
 
   const reorderBlocks = useCallback((activeId: string, overId: string) => {
-    setExerciseBlocks((items) => {
-      const oldIndex = items.findIndex((i) => i.id === activeId);
-      const newIndex = items.findIndex((i) => i.id === overId);
-      if (oldIndex === -1 || newIndex === -1) return items;
-      const result = [...items];
-      const [removed] = result.splice(oldIndex, 1);
-      result.splice(newIndex, 0, removed);
-      return result;
-    });
-  }, []);
+    const oldIndex = exerciseBlocks.findIndex((item) => item.id === activeId);
+    const newIndex = exerciseBlocks.findIndex((item) => item.id === overId);
+    if (oldIndex === -1 || newIndex === -1 || oldIndex === newIndex) return;
+
+    const result = [...exerciseBlocks];
+    const [removed] = result.splice(oldIndex, 1);
+    result.splice(newIndex, 0, removed);
+    setExerciseBlocks(result);
+
+    if (!templateId) return;
+
+    const knownTemplate = templates.find((template) => template.id === templateId);
+    const isKnownUnowned =
+      knownTemplate?.userId !== undefined && knownTemplate.userId !== userId;
+    if (isKnownUnowned) return;
+
+    templateOrderWriteChainRef.current = templateOrderWriteChainRef.current
+      .then(async () => {
+        await templatesApi.update(templateId, {
+          exercise_order: result.map((block) => block.exercise.id),
+        });
+      })
+      .catch((error) => {
+        console.error("Failed to persist template exercise order:", error);
+      });
+  }, [exerciseBlocks, templateId, templates, userId]);
 
   const replaceExerciseBlocks: typeof setExerciseBlocks = useCallback((blocks) => {
     blocksChangedRef.current++;
