@@ -1,5 +1,7 @@
 # Workout App 部署指南
 
+前端與 API 由同一個 Cloudflare Worker 提供，帳號資料保存在 D1。更新有新資料表的功能時，先套用資料庫 migration，再部署 Worker。
+
 ## 架構
 - **Frontend**: Next.js 15 + OpenNext (Cloudflare 適配)
 - **Backend**: Cloudflare Workers + D1 Database
@@ -52,6 +54,7 @@ curl -i https://louvrerobbery.uk/api/goals/review
 ```bash
 npx wrangler d1 execute workout-db --remote --file=./drizzle/0010_workout_save_events.sql
 npx wrangler d1 execute workout-db --remote --file=./drizzle/0011_training_review_goals.sql
+npx wrangler d1 execute workout-db --remote --file=./drizzle/0012_workout_preferences.sql
 ```
 
 正式環境請設定 `WORKOUT_APP_VERSION`（建議使用 commit SHA）與
@@ -63,6 +66,24 @@ npx wrangler d1 execute workout-db --remote --file=./drizzle/0011_training_revie
 ```bash
 npm run db:purge-save-events
 ```
+
+### 帳號訓練預設
+
+`0012_workout_preferences.sql` 建立 `workout_preferences`；`user_id` 是 Better Auth `user.id` 的主鍵及外鍵，每帳號只有一列。`preferences` 保存 JSON，例如：
+
+```json
+{"defaultRestSeconds":90,"defaultTemplateId":null}
+```
+
+休息秒數只接受 `30`、`60`、`90`、`120`、`180`；模板只接受本人或可用公開模板，`null` 代表空白預設。驗證後的 `GET /api/workout-preferences` 讀取帳號設定，`PUT` 全量儲存這兩個欄位；伺服器只採用登入帳號 ID，無登入回 `401`，非法資料回 `400`。
+
+既有本機資料庫可單獨套用：
+
+```bash
+npx wrangler d1 execute workout-db --local --file=./drizzle/0012_workout_preferences.sql
+```
+
+全新本機資料庫使用下面的 `npm run db:local:setup`，已包含此 migration。正式環境命令僅供有部署權限的維護者在部署前執行；本任務不執行遠端 migration 或部署。設定資料獨立於 session／cookie，登出不會刪除；刪除帳號會串聯刪除此列。
 
 ### 本地開發
 ```bash

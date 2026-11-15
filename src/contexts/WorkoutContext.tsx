@@ -10,7 +10,7 @@ import {
   type ReactNode,
 } from "react";
 import { toast } from "sonner";
-import { exercisesApi, workoutsApi, analyticsApi, type Exercise, type ExercisePR } from "@/lib/api";
+import { exercisesApi, workoutsApi, analyticsApi, templatesApi, workoutPreferencesApi, type Exercise, type ExercisePR } from "@/lib/api";
 import {
   buildWorkoutLogs,
   getWorkoutSaveErrorMessage,
@@ -20,7 +20,6 @@ import { flushWorkoutDiagnostics } from "@/lib/workout-diagnostics";
 import { unlockSfx, playRestEndSfx } from "@/lib/sfx";
 import { usePreviousExerciseData } from "@/hooks/usePreviousExerciseData";
 import {
-  useTemplateDetails,
   useWorkoutTemplates,
 } from "@/hooks/useWorkoutTemplates";
 import { useRouter, usePathname } from "next/navigation";
@@ -110,6 +109,7 @@ const STORAGE_KEY = "workout-active-session";
 const TIMEOUT_MS = 2 * 60 * 60 * 1000; // 2 hours
 const AUTO_FINISH_MS = 5 * 60 * 1000;   // 5 min after dialog
 const PR_LOOKUP_TIMEOUT_MS = 1_500;
+const WORKOUT_PREFERENCES_TIMEOUT_MS = 1_500;
 const WORKOUT_SAVE_TIMEOUT_MS = 10_000;
 
 function createWorkoutSubmissionId() {
@@ -207,6 +207,10 @@ function loadSession(storageKey: string): PersistedWorkout | null {
 
 const WorkoutContext = createContext<WorkoutContextValue | null>(null);
 
+// Home and /log mount separate providers. Transfer only the user's start choice;
+// the destination owns initialization and the existing persisted session format.
+const pendingWorkoutStarts = new Map<string, { templateId: string | null | undefined }>();
+
 export function useWorkout() {
   const ctx = useContext(WorkoutContext);
   if (!ctx) throw new Error("useWorkout must be used within WorkoutProvider");
@@ -235,7 +239,6 @@ export function WorkoutProvider({
   const [elapsedTime, setElapsedTime] = useState(0);
   const [templateId, setTemplateId] = useState<string | null>(null);
   const [submissionId, setSubmissionId] = useState<string | null>(null);
-  const [templateLoaded, setTemplateLoaded] = useState(false);
   const [completedSummary, setCompletedSummary] =
     useState<WorkoutSummary | null>(null);
   const [showTimeoutPrompt, setShowTimeoutPrompt] = useState(false);
@@ -250,7 +253,15 @@ export function WorkoutProvider({
   // ── Rest timer ──
   const [restTimer, setRestTimer] = useState<number | null>(null);
   const [isRestTimerRunning, setIsRestTimerRunning] = useState(false);
-  const [defaultRestTime, setDefaultRestTime] = useState(90);
+  const [defaultRestTime, updateDefaultRestTime] = useState(90);
+  const initializationRef = useRef(0);
+  const restChoiceRef = useRef(0);
+  const blocksChangedRef = useRef(0);
+  const setDefaultRestTime = useCallback((seconds: number) => {
+    restChoiceRef.current++;
+    updateDefaultRestTime(seconds);
+  }, []);
+  useEffect(() => () => { initializationRef.current++; }, []);
   const [isRestTimerExpanded, setIsRestTimerExpanded] = useState(true);
   const restTimerRef = useRef<NodeJS.Timeout | null>(null);
   const restEndTimeRef = useRef<number | null>(null); // absolute timestamp (ms)
@@ -267,9 +278,6 @@ export function WorkoutProvider({
   const { getPrevious, fetchForExercise } = usePreviousExerciseData(exerciseIds);
 
   // ── Template hooks ──
-  const { exercises: templateExercises } = useTemplateDetails(
-    isWorkoutActive ? templateId : null
-  );
   const { templates, updateTemplateUsage } = useWorkoutTemplates();
 
   const templateInfo = templateId
@@ -361,17 +369,16 @@ export function WorkoutProvider({
   useEffect(() => {
     if (restoredRef.current) return;
     restoredRef.current = true;
-    const saved = loadSession(storageKey);
+    const saved = pendingWorkoutStarts.has(userId) ? null : loadSession(storageKey);
     if (saved) {
       setIsWorkoutActive(true);
       setExerciseBlocks(saved.exerciseBlocks);
       setStartTime(new Date(saved.startTimeISO));
       setTemplateId(saved.templateId);
       setSubmissionId(saved.submissionId || createWorkoutSubmissionId());
-      setTemplateLoaded(true);
     }
     setIsRestored(true);
-  }, [storageKey]);
+  }, [storageKey, userId]);
 
   // ── Persist session to localStorage on changes ──
   useEffect(() => {
@@ -433,46 +440,6 @@ export function WorkoutProvider({
     }, 1000);
     return () => clearInterval(interval);
   }, [isWorkoutActive, startTime]);
-
-  // ── Load template exercises into blocks ──
-  useEffect(() => {
-    if (
-      isWorkoutActive &&
-      templateId &&
-      templateExercises.length > 0 &&
-      !templateLoaded
-    ) {
-      const blocks: ExerciseBlock[] = templateExercises.map((te, index) => {
-        const exerciseId = te.exercise?.id || te.exerciseId || "";
-        const fullExercise = exercises.find((e) => e.id === exerciseId);
-        return {
-        id: `block-${exerciseId || index}-${Date.now()}`,
-        exercise: fullExercise || {
-          id: exerciseId,
-          name: te.exercise?.name || "",
-          nameZh: null,
-          type: te.exercise?.type || null,
-          muscleGroup: te.exercise?.muscleGroup || null,
-          imageUrl: null,
-          gifUrl: null,
-          isCustom: null,
-          createdAt: null,
-          deletedAt: null,
-        },
-        sets: Array.from({ length: te.defaultSets || 3 }, (_, i) => ({
-          set_order: i + 1,
-          weight: te.defaultWeight || null,
-          reps: te.defaultReps || null,
-          completed: false,
-        })),
-      };
-      });
-      setExerciseBlocks(blocks);
-      setTemplateLoaded(true);
-      updateTemplateUsage(templateId);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isWorkoutActive, templateId, templateExercises.length, templateLoaded]);
 
   // ── Sound ──
   const playRestEndSound = useCallback(async () => {
@@ -593,17 +560,86 @@ export function WorkoutProvider({
 
   // ── Workout lifecycle ──
   const startWorkout = useCallback((tid?: string | null) => {
+    if (pathname !== "/log") {
+      pendingWorkoutStarts.set(userId, { templateId: tid });
+      return;
+    }
+    const pendingStart = pendingWorkoutStarts.get(userId);
+    pendingWorkoutStarts.delete(userId);
+    if (tid === undefined && pendingStart) tid = pendingStart.templateId;
+    const initialization = ++initializationRef.current;
+    const restChoice = restChoiceRef.current;
+    const blocksChanged = blocksChangedRef.current;
     setIsWorkoutActive(true);
     setStartTime(new Date());
     setElapsedTime(0);
     setExerciseBlocks([]);
     setTemplateId(tid || null);
+    updateDefaultRestTime(90);
     setSubmissionId(createWorkoutSubmissionId());
-    setTemplateLoaded(false);
     setCompletedSummary(null);
     setShowClosePrompt(false);
     setSaveError(null);
-  }, []);
+
+    // Starting stays synchronous; late responses may only initialize untouched state.
+    let templateFailed = false;
+    const initializeTemplate = async (selectedTemplate: string) => {
+      try {
+        const details = await templatesApi.get(selectedTemplate);
+        if (initialization !== initializationRef.current || blocksChanged !== blocksChangedRef.current) return;
+        if (details.length === 0 || details.some(detail => !detail.exercise)) {
+          throw new Error("Template is unavailable");
+        }
+        const blocks: ExerciseBlock[] = [...details]
+          .sort((a, b) => (a.orderIndex ?? 0) - (b.orderIndex ?? 0))
+          .map((detail, index) => {
+            const exercise = detail.exercise!;
+            return {
+              id: `block-${exercise.id}-${initialization}-${index}`,
+              exercise: exercises.find(item => item.id === exercise.id) || {
+                ...exercise, isCustom: null, createdAt: null, deletedAt: null,
+              },
+              sets: Array.from({ length: detail.defaultSets || 3 }, (_, i) => ({
+                set_order: i + 1,
+                weight: detail.defaultWeight ?? null,
+                reps: detail.defaultReps ?? null,
+                completed: false,
+              })),
+            };
+          });
+        setTemplateId(selectedTemplate);
+        setExerciseBlocks(blocks);
+        void updateTemplateUsage(selectedTemplate);
+      } catch {
+        if (initialization !== initializationRef.current) return;
+        templateFailed = true;
+        setTemplateId(null);
+        if (restChoice === restChoiceRef.current) updateDefaultRestTime(90);
+      }
+    };
+
+    // An explicitly selected template must not wait for the optional preference service.
+    if (tid) void initializeTemplate(tid);
+    void (async () => {
+      let preferences = { defaultRestSeconds: 90, defaultTemplateId: null as string | null };
+      try {
+        preferences = await resolveWithin(
+          workoutPreferencesApi.get(),
+          WORKOUT_PREFERENCES_TIMEOUT_MS,
+          preferences,
+        );
+      } catch {
+        // Keep defaults even if the client throws before returning a promise.
+      }
+      if (initialization !== initializationRef.current) return;
+      const seconds = !templateFailed && [30, 60, 90, 120, 180].includes(preferences.defaultRestSeconds)
+        ? preferences.defaultRestSeconds : 90;
+      if (restChoice === restChoiceRef.current) updateDefaultRestTime(seconds);
+      if (tid === undefined && preferences.defaultTemplateId && blocksChanged === blocksChangedRef.current) {
+        void initializeTemplate(preferences.defaultTemplateId);
+      }
+    })();
+  }, [exercises, updateTemplateUsage, pathname, userId]);
 
   const calculateSummary = useCallback((prs?: ExercisePR[]): WorkoutSummary => {
     let totalVolume = 0;
@@ -709,6 +745,7 @@ export function WorkoutProvider({
 
       const summary = calculateSummary(currentPRs);
       stopRestTimer();
+      initializationRef.current++;
       setIsWorkoutActive(false);
       setCompletedSummary(summary);
       setShowTimeoutPrompt(false);
@@ -743,13 +780,13 @@ export function WorkoutProvider({
   useEffect(() => { finishWorkoutRef.current = finishWorkout; }, [finishWorkout]);
 
   const discardWorkout = useCallback(() => {
+    initializationRef.current++;
     stopRestTimer();
     setIsWorkoutActive(false);
     setExerciseBlocks([]);
     setStartTime(null);
     setElapsedTime(0);
     setTemplateId(null);
-    setTemplateLoaded(false);
     setCompletedSummary(null);
     setShowTimeoutPrompt(false);
     setShowClosePrompt(false);
@@ -775,6 +812,7 @@ export function WorkoutProvider({
   // ── Exercise block mutations ──
   const addExercise = useCallback(
     async (exercise: Exercise) => {
+      blocksChangedRef.current++;
       await fetchForExercise(exercise.id);
       setExerciseBlocks((prev) => [
         ...prev,
@@ -789,6 +827,7 @@ export function WorkoutProvider({
   );
 
   const addSet = useCallback((blockIndex: number) => {
+    blocksChangedRef.current++;
     setExerciseBlocks((prev) => {
       const updated = prev.map((b, i) => {
         if (i !== blockIndex) return b;
@@ -930,6 +969,11 @@ export function WorkoutProvider({
     });
   }, []);
 
+  const replaceExerciseBlocks: typeof setExerciseBlocks = useCallback((blocks) => {
+    blocksChangedRef.current++;
+    setExerciseBlocks(blocks);
+  }, []);
+
   // ── Context value ──
   const value: WorkoutContextValue = {
     isRestored,
@@ -967,7 +1011,7 @@ export function WorkoutProvider({
     stopRestTimer,
     addRestTime: addRestTimeFn,
     setIsRestTimerExpanded,
-    setExerciseBlocks,
+    setExerciseBlocks: replaceExerciseBlocks,
   };
 
   return (

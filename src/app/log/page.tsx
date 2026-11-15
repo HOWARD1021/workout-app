@@ -23,7 +23,7 @@ function LogPageContent() {
   useEffect(() => {
     if (!isRestored) return;
     if (!isWorkoutActive && !completedSummary) {
-      startWorkout(templateId);
+      startWorkout(templateId ?? undefined);
     }
   }, [isRestored]); // eslint-disable-line react-hooks/exhaustive-deps
 

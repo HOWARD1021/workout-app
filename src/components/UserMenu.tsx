@@ -1,7 +1,7 @@
 "use client";
 
 import { useSession, signOut } from "@/lib/auth-client";
-import { LogOut, User, Crown, Globe } from "lucide-react";
+import { LogOut, User, Crown, Globe, Settings } from "lucide-react";
 import { useState, useRef, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { useI18n } from "@/lib/i18n";
@@ -70,6 +70,13 @@ export default function UserMenu() {
           </div>
 
           {/* Actions */}
+          <button
+            onClick={() => { router.push("/settings"); setOpen(false); }}
+            className="flex w-full items-center gap-2 px-4 py-3 text-left text-sm font-medium text-[#111111] transition-colors hover:bg-[#f2f2f7]"
+          >
+            <Settings className="w-4 h-4" />
+            {isZh ? "訓練設定" : "Workout settings"}
+          </button>
           <button
             onClick={() => {
               router.push("/pricing");

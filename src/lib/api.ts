@@ -538,3 +538,17 @@ export const exerciseImageApi = {
       body: JSON.stringify(data),
     }),
 };
+
+// Account defaults are persisted on the server, separate from the active draft.
+export interface WorkoutPreferences {
+  defaultRestSeconds: number;
+  defaultTemplateId: string | null;
+}
+
+export const workoutPreferencesApi = {
+  get: () => fetchApi<WorkoutPreferences>("/workout-preferences"),
+  save: (preferences: WorkoutPreferences) => fetchApi<WorkoutPreferences>("/workout-preferences", {
+    method: "PUT",
+    body: JSON.stringify(preferences),
+  }),
+};
