@@ -24,6 +24,12 @@ function HomeStart({ template }: { template: string | null }) {
   return <button onClick={() => workout.startWorkout(template)}>開始</button>;
 }
 const state = () => JSON.parse(screen.getByTestId("workout").textContent!);
+const renderLogPage = () =>
+  render(
+    <WorkoutProvider userId="entry-user">
+      <LogPage />
+    </WorkoutProvider>
+  );
 const details = [2, 1].map(orderIndex => ({
   id: `detail-${orderIndex}`, exerciseId: `exercise-${orderIndex}`, orderIndex,
   defaultSets: 1, defaultWeight: 10, defaultReps: 8,
@@ -43,12 +49,12 @@ describe("訓練入口與帳號預設", () => {
   afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
   it("直接開啟 log 時套用預設模板、動作順序與休息秒數", async () => {
-    render(<LogPage />);
+    renderLogPage();
     await waitFor(() => expect(state()).toEqual({ template: "preferred", rest: 120, names: ["動作 1", "動作 2"] }));
   });
   it("網址明確指定的模板優先", async () => {
     navigation.query = "template=explicit";
-    render(<LogPage />);
+    renderLogPage();
     await waitFor(() => expect(state().names).toHaveLength(2));
     expect(state()).toMatchObject({ template: "explicit", rest: 120 });
     expect(templatesApi.get).toHaveBeenCalledWith("explicit");
@@ -62,7 +68,7 @@ describe("訓練入口與帳號預設", () => {
     home.unmount();
     navigation.path = "/log";
     navigation.query = template ? `template=${template}` : "";
-    render(<LogPage />);
+    renderLogPage();
     await waitFor(() => expect(workoutPreferencesApi.get).toHaveBeenCalled());
     await act(async () => resolvePreferences({ defaultRestSeconds: 180, defaultTemplateId: "preferred" }));
     await waitFor(() => expect(state().rest).toBe(180));
@@ -72,7 +78,7 @@ describe("訓練入口與帳號預設", () => {
   it("已有 active workout 時保留原復原格式及動作", async () => {
     const saved = { exerciseBlocks: [], startTimeISO: new Date().toISOString(), templateId: "restored", submissionId: "unchanged" };
     localStorage.setItem("workout-active-session:entry-user", JSON.stringify(saved));
-    render(<LogPage />);
+    renderLogPage();
     await waitFor(() => expect(state().template).toBe("restored"));
     expect(workoutPreferencesApi.get).not.toHaveBeenCalled();
     expect(JSON.parse(localStorage.getItem("workout-active-session:entry-user")!)).toEqual(saved);
