@@ -178,7 +178,12 @@ export const templatesApi = {
     }),
   update: (
     id: string,
-    data: { use_count?: number; last_used_at?: string; is_favorite?: boolean }
+    data: {
+      use_count?: number;
+      last_used_at?: string;
+      is_favorite?: boolean;
+      exercise_order?: string[];
+    }
   ) =>
     fetchApi(`/templates/${id}`, {
       method: "PATCH",
@@ -223,6 +228,7 @@ export interface Workout {
 
 export interface WorkoutTemplate {
   id: string;
+  userId?: string | null;
   name: string;
   description: string | null;
   muscleGroup: string | null;
