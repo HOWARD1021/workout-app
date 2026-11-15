@@ -12,6 +12,16 @@ export const user = sqliteTable("user", {
   updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull(),
 });
 
+// One account-scoped preference document per Better Auth user.
+export const workoutPreferences = sqliteTable("workout_preferences", {
+  userId: text("user_id")
+    .primaryKey()
+    .references(() => user.id, { onDelete: "cascade" }),
+  preferences: text("preferences", { mode: "json" })
+    .$type<{ defaultRestSeconds: number; defaultTemplateId: string | null }>()
+    .notNull(),
+});
+
 export const session = sqliteTable("session", {
   id: text("id").primaryKey(),
   expiresAt: integer("expires_at", { mode: "timestamp_ms" }).notNull(),
