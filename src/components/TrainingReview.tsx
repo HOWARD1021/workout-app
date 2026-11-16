@@ -6,7 +6,16 @@ import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { goalsApi, type Exercise, type GoalType, type TrainingReviewData, type Workout } from "@/lib/api";
+import {
+  getWorkoutSummaryDateParams,
+  goalsApi,
+  workoutsApi,
+  type Exercise,
+  type GoalType,
+  type TrainingReviewData,
+  type Workout,
+  type WorkoutHistoryPage,
+} from "@/lib/api";
 import { useWorkout } from "@/contexts/WorkoutContext";
 
 const groupLabels: Record<string, string> = {
@@ -186,9 +195,33 @@ function TrainingTimeline({ review }: { review: TrainingReviewData }) {
   </CardContent></Card>;
 }
 
-function HistoricalTraining({ workouts }: { workouts: Workout[] }) {
+function normalizeHistoryPage(
+  page: Partial<WorkoutHistoryPage> | null | undefined
+): WorkoutHistoryPage {
+  return {
+    workouts: Array.isArray(page?.workouts) ? page.workouts : [],
+    nextCursor:
+      typeof page?.nextCursor === "string" ? page.nextCursor : null,
+  };
+}
+
+function HistoricalTraining({
+  workouts,
+  count,
+  nextCursor,
+  loadingMore,
+  error,
+  onLoadMore,
+}: {
+  workouts: Workout[];
+  count: number;
+  nextCursor: string | null;
+  loadingMore: boolean;
+  error: string | null;
+  onLoadMore: () => Promise<void>;
+}) {
   if (workouts.length === 0) return null;
-  return <Card className="border border-[#e6e6eb] bg-white"><CardHeader className="pb-3"><CardTitle className="text-base text-[#202124]">歷史訓練紀錄</CardTitle><p className="text-sm text-[#73747c]">共 {workouts.length} 次完整紀錄；未列入目前目標的內容仍保留。</p></CardHeader><CardContent><div className="space-y-2">{workouts.slice(0, 5).map((workout) => <div className="flex items-center justify-between rounded-xl bg-[#f7f7f9] px-3 py-2.5" key={workout.id}><div><p className="text-sm font-semibold text-[#292a31]">{formatDate(workout.startedAt)}</p><p className="text-xs text-[#73747c]">{workout.workout_logs?.length || 0} 組</p></div><span className="text-xs text-[#73747c]">{workout.endedAt ? "已完成" : "未完成"}</span></div>)}</div></CardContent></Card>;
+  return <Card className="border border-[#e6e6eb] bg-white"><CardHeader className="pb-3"><CardTitle className="text-base text-[#202124]">歷史訓練紀錄</CardTitle><p className="text-sm text-[#73747c]">共 {count} 次完整紀錄；未列入目前目標的內容仍保留。</p></CardHeader><CardContent><div className="space-y-2">{workouts.map((workout) => <div className="flex items-center justify-between rounded-xl bg-[#f7f7f9] px-3 py-2.5" data-testid="history-item" key={workout.id}><div><p className="text-sm font-semibold text-[#292a31]">{formatDate(workout.startedAt)}</p><p className="text-xs text-[#73747c]">{workout.workout_logs?.length || 0} 組</p></div><span className="text-xs text-[#73747c]">{workout.endedAt ? "已完成" : "未完成"}</span></div>)}</div>{error && <p className="mt-3 text-sm text-[#d64545]">{error}</p>}{nextCursor && <Button className="mt-3 w-full" disabled={loadingMore} variant="outline" onClick={() => void onLoadMore()}>{loadingMore ? "載入中…" : "載入更多"}</Button>}</CardContent></Card>;
 }
 
 export default function TrainingReview() {
@@ -199,6 +232,9 @@ export default function TrainingReview() {
   const [workouts, setWorkouts] = useState<Workout[]>([]);
   const [loading, setLoading] = useState(true);
   const [historyCount, setHistoryCount] = useState(0);
+  const [historyCursor, setHistoryCursor] = useState<string | null>(null);
+  const [loadingMoreHistory, setLoadingMoreHistory] = useState(false);
+  const [historyError, setHistoryError] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
     const nextReview = await goalsApi.review();
@@ -208,14 +244,25 @@ export default function TrainingReview() {
     let cancelled = false;
     const loadInitialReview = async () => {
       try {
-        const [nextReview, workoutResponse] = await Promise.all([
+        const emptyPage: WorkoutHistoryPage = {
+          workouts: [],
+          nextCursor: null,
+        };
+        const [nextReview, firstPage, nextSummary] = await Promise.all([
           goalsApi.review(),
-          fetch("/api/workouts", { credentials: "include" }).then((response) => response.ok ? response.json() : []).catch(() => []),
+          workoutsApi
+            .history()
+            .then(normalizeHistoryPage)
+            .catch(() => emptyPage),
+          workoutsApi
+            .summary(getWorkoutSummaryDateParams())
+            .catch(() => null),
         ]);
         if (cancelled) return;
         setReview(nextReview);
-        setWorkouts(Array.isArray(workoutResponse) ? workoutResponse : []);
-        setHistoryCount(Array.isArray(workoutResponse) ? workoutResponse.length : 0);
+        setWorkouts(firstPage.workouts);
+        setHistoryCursor(firstPage.nextCursor);
+        setHistoryCount(nextSummary?.totalSessions ?? 0);
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -223,6 +270,29 @@ export default function TrainingReview() {
     void loadInitialReview();
     return () => { cancelled = true; };
   }, []);
+
+  const loadMoreHistory = useCallback(async () => {
+    if (!historyCursor || loadingMoreHistory) return;
+    setLoadingMoreHistory(true);
+    setHistoryError(null);
+    try {
+      const nextPage = normalizeHistoryPage(
+        await workoutsApi.history(historyCursor)
+      );
+      setWorkouts((current) => {
+        const seen = new Set(current.map((workout) => workout.id));
+        return [
+          ...current,
+          ...nextPage.workouts.filter((workout) => !seen.has(workout.id)),
+        ];
+      });
+      setHistoryCursor(nextPage.nextCursor);
+    } catch {
+      setHistoryError("載入更多訓練紀錄失敗，請重試。");
+    } finally {
+      setLoadingMoreHistory(false);
+    }
+  }, [historyCursor, loadingMoreHistory]);
 
   if (loading || !review) return <div className="flex min-h-screen items-center justify-center bg-[#f7f7f9] text-[#73747c]">載入訓練回顧…</div>;
   const goal = review.activeGoal;
@@ -238,7 +308,7 @@ export default function TrainingReview() {
         <GrowthCurve review={review} /><TrainingTimeline review={review} />
         <div className="grid grid-cols-2 gap-3"><Card className="border border-[#e6e6eb] bg-white"><CardContent className="p-4"><Dumbbell className="h-5 w-5 text-[#1CB0F6]" /><p className="mt-3 text-2xl font-bold text-[#202124]">{review.supportingMetrics.frequency.value}</p><p className="text-xs text-[#73747c]">本週訓練次數</p></CardContent></Card><Card className="border border-[#e6e6eb] bg-white"><CardContent className="p-4"><TrendingUp className="h-5 w-5 text-[#58CC02]" /><p className="mt-3 text-2xl font-bold text-[#202124]">{Math.round(review.supportingMetrics.volume.value).toLocaleString()}</p><p className="text-xs text-[#73747c]">本週訓練量 kg</p></CardContent></Card></div>
       </>}
-      <HistoricalTraining workouts={workouts} />
+      <HistoricalTraining workouts={workouts} count={historyCount} nextCursor={historyCursor} loadingMore={loadingMoreHistory} error={historyError} onLoadMore={loadMoreHistory} />
       <Button className="w-full" variant="outline" onClick={() => router.push("/log")}><Plus className="h-4 w-4" />記錄訓練</Button>
     </div>
   </main>;

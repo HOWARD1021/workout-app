@@ -136,6 +136,12 @@ export const exercisesApi = {
 // Workouts
 export const workoutsApi = {
   list: () => fetchApi<Workout[]>("/workouts"),
+  history: (cursor?: string | null) =>
+    fetchApi<WorkoutHistoryPage>(
+      `/workouts/history${
+        cursor ? `?cursor=${encodeURIComponent(cursor)}` : ""
+      }`
+    ),
   summary: (params: WorkoutSummaryParams) => {
     const search = new URLSearchParams({
       weekStart: params.weekStart,
@@ -237,6 +243,11 @@ export interface Workout {
     exerciseId: string;
     exercise?: { muscleGroup: string | null };
   }>;
+}
+
+export interface WorkoutHistoryPage {
+  workouts: Workout[];
+  nextCursor: string | null;
 }
 
 export interface WorkoutSummaryParams {
