@@ -13,7 +13,7 @@ import {
   TrendingDown,
   Trophy,
 } from "lucide-react";
-import { workoutsApi } from "@/lib/api";
+import { getWorkoutSummaryDateParams, workoutsApi } from "@/lib/api";
 import TemplateSelector from "./TemplateSelector";
 import InactivityReminder from "./InactivityReminder";
 import UserMenu from "./UserMenu";
@@ -76,14 +76,16 @@ export default function WorkoutDashboard() {
 
   const fetchData = async () => {
     try {
-      const allWorkouts = await workoutsApi.list();
-
-      let totalVolume = 0;
-      allWorkouts.forEach((workout) => {
-        (workout.workout_logs || []).forEach((log) => {
-          const volume = (log.weight || 0) * (log.reps || 0);
-          totalVolume += volume;
-        });
+      const membership = loadMembership();
+      const membershipStartedAt = membership
+        ? new Date(membership.startDate)
+        : null;
+      const summary = await workoutsApi.summary({
+        ...getWorkoutSummaryDateParams(),
+        membershipStart:
+          membershipStartedAt && !Number.isNaN(membershipStartedAt.getTime())
+            ? membershipStartedAt.toISOString()
+            : null,
       });
 
       // Calculate streak and days since last workout
@@ -92,13 +94,17 @@ export default function WorkoutDashboard() {
       const today = new Date();
       today.setHours(0, 0, 0, 0);
 
-      if (allWorkouts.length > 0) {
-
-        const workoutDates = new Set(
-          allWorkouts.map(
-            (w) => new Date(w.startedAt).toISOString().split("T")[0]
-          )
+      if (summary.lastWorkoutAt) {
+        const lastWorkoutDate = new Date(summary.lastWorkoutAt);
+        lastWorkoutDate.setHours(0, 0, 0, 0);
+        daysSinceLastWorkout = Math.floor(
+          (today.getTime() - lastWorkoutDate.getTime()) /
+            (1000 * 60 * 60 * 24)
         );
+      }
+
+      if (summary.recentWorkoutDates.length > 0) {
+        const workoutDates = new Set(summary.recentWorkoutDates);
 
         for (let i = 0; i < 365; i++) {
           const checkDate = new Date(today);
@@ -111,36 +117,9 @@ export default function WorkoutDashboard() {
             break;
           }
         }
-
-        // Calculate days since last workout
-        const lastWorkoutDate = new Date(allWorkouts[0].startedAt);
-        lastWorkoutDate.setHours(0, 0, 0, 0);
-        daysSinceLastWorkout = Math.floor(
-          (today.getTime() - lastWorkoutDate.getTime()) / (1000 * 60 * 60 * 24)
-        );
       }
 
-      // Calculate this week's workouts
-      const weekStart = new Date(today);
-      const dayOfWeek = weekStart.getDay();
-      weekStart.setDate(weekStart.getDate() - (dayOfWeek === 0 ? 6 : dayOfWeek - 1));
-      const thisWeekWorkouts = allWorkouts.filter((w) => {
-        const d = new Date(w.startedAt);
-        d.setHours(0, 0, 0, 0);
-        return d >= weekStart;
-      }).length;
-
-      // Calculate this calendar month's workouts (drives cost-per-visit feedback)
-      const monthStart = new Date(today.getFullYear(), today.getMonth(), 1);
-      const thisMonthWorkouts = allWorkouts.filter((w) => {
-        const d = new Date(w.startedAt);
-        return d >= monthStart;
-      }).length;
-
-      const lastWorkoutDate = allWorkouts.length > 0 ? allWorkouts[0].startedAt : null;
-
       // Membership: normalize fee to a monthly figure so yearly plans compare fairly
-      const membership = loadMembership();
       let monthlyFee: number | null = null;
       if (membership) {
         monthlyFee =
@@ -148,25 +127,25 @@ export default function WorkoutDashboard() {
             ? membership.cost
             : Math.round(membership.cost / 12);
 
-        const workoutsSinceMembership = allWorkouts.filter(
-          (w) => new Date(w.startedAt) >= new Date(membership.startDate)
-        ).length;
-        if (workoutsSinceMembership > 0) {
-          const mStats = calculateMembershipStats(membership, workoutsSinceMembership);
+        if (summary.workoutsSinceMembership > 0) {
+          const mStats = calculateMembershipStats(
+            membership,
+            summary.workoutsSinceMembership
+          );
           setCostPerVisit(mStats.costPerVisit);
         }
       }
 
       setStats({
-        total_sessions: allWorkouts.length,
-        total_volume_kg: Math.round(totalVolume),
+        total_sessions: summary.totalSessions,
+        total_volume_kg: Math.round(summary.totalVolumeKg),
         streak_days: streakDays,
         hearts: 70,
         daysSinceLastWorkout,
-        thisWeekWorkouts,
-        lastWorkoutDate,
+        thisWeekWorkouts: summary.thisWeekWorkouts,
+        lastWorkoutDate: summary.lastWorkoutAt,
         monthlyFee,
-        thisMonthWorkouts,
+        thisMonthWorkouts: summary.thisMonthWorkouts,
       });
 
       // Show inactivity reminder if > 2 days since last workout

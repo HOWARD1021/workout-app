@@ -173,27 +173,15 @@ describe("WorkoutComplete cost efficiency card", () => {
       nextVisitCost: 273,
     });
 
-    // Mock workoutsApi.list to return workouts after membership start
-    vi.spyOn(api.workoutsApi, "list").mockResolvedValue([
-      {
-        id: "1",
-        templateId: null,
-        startedAt: "2025-01-15T10:00:00Z",
-        endedAt: "2025-01-15T11:00:00Z",
-        note: null,
-        createdAt: null,
-        deletedAt: null,
-      },
-      {
-        id: "2",
-        templateId: null,
-        startedAt: "2025-02-01T10:00:00Z",
-        endedAt: "2025-02-01T11:00:00Z",
-        note: null,
-        createdAt: null,
-        deletedAt: null,
-      },
-    ]);
+    vi.spyOn(api.workoutsApi, "summary").mockResolvedValue({
+      totalSessions: 2,
+      totalVolumeKg: 5000,
+      thisWeekWorkouts: 0,
+      thisMonthWorkouts: 0,
+      workoutsSinceMembership: 2,
+      lastWorkoutAt: "2025-02-01T11:00:00Z",
+      recentWorkoutDates: ["2025-02-01", "2025-01-15"],
+    });
 
     render(<WorkoutComplete summary={baseSummary} />);
 
@@ -226,17 +214,15 @@ describe("WorkoutComplete cost efficiency card", () => {
     };
 
     vi.spyOn(membershipLib, "loadMembership").mockReturnValue(membership);
-    vi.spyOn(api.workoutsApi, "list").mockResolvedValue([
-      {
-        id: "1",
-        templateId: null,
-        startedAt: "2024-12-01T10:00:00Z", // Before membership start
-        endedAt: "2024-12-01T11:00:00Z",
-        note: null,
-        createdAt: null,
-        deletedAt: null,
-      },
-    ]);
+    vi.spyOn(api.workoutsApi, "summary").mockResolvedValue({
+      totalSessions: 1,
+      totalVolumeKg: 1000,
+      thisWeekWorkouts: 0,
+      thisMonthWorkouts: 0,
+      workoutsSinceMembership: 0,
+      lastWorkoutAt: "2024-12-01T11:00:00Z",
+      recentWorkoutDates: ["2024-12-01"],
+    });
 
     render(<WorkoutComplete summary={baseSummary} />);
 
