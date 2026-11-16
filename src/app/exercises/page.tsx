@@ -9,14 +9,36 @@ import { exercisesApi, type Exercise } from "@/lib/api";
 import { useRouter } from "next/navigation";
 import ExerciseImageDialog from "@/components/ExerciseImageDialog";
 import { useTranslation, useI18n } from "@/lib/i18n";
+import { useWorkout } from "@/contexts/WorkoutContext";
+import { useSession } from "@/lib/auth-client";
 
 export default function ExercisesPage() {
   const router = useRouter();
   const { t } = useTranslation();
   const { locale } = useI18n();
+  const { data: session, isPending } = useSession();
   const isZh = locale === "zh-TW";
-  const [exercises, setExercises] = useState<Exercise[]>([]);
-  const [loading, setLoading] = useState(true);
+  const workout = useWorkout({ optional: true });
+  const [anonymousExercises, setAnonymousExercises] = useState<Exercise[]>([]);
+  const [anonymousLoading, setAnonymousLoading] = useState(true);
+  const loadAnonymousCatalog = !isPending && !session && !workout;
+  useEffect(() => {
+    if (!loadAnonymousCatalog) return;
+    let cancelled = false;
+    exercisesApi.list()
+      .then((data) => {
+        if (!cancelled) setAnonymousExercises(data);
+      })
+      .catch(console.error)
+      .finally(() => {
+        if (!cancelled) setAnonymousLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [loadAnonymousCatalog]);
+  const exercises = workout?.exercises ?? anonymousExercises;
+  const loading = workout?.isExercisesLoading ?? (isPending || anonymousLoading);
   const [searchQuery, setSearchQuery] = useState("");
   const [imageDialog, setImageDialog] = useState<{
     open: boolean;
@@ -25,20 +47,6 @@ export default function ExercisesPage() {
     gifUrl: string | null;
     imageUrl: string | null;
   }>({ open: false, name: "", muscleGroup: null, gifUrl: null, imageUrl: null });
-
-  useEffect(() => {
-    const fetchExercises = async () => {
-      try {
-        const data = await exercisesApi.list();
-        setExercises(data);
-      } catch (error) {
-        console.error("Failed to fetch exercises:", error);
-      } finally {
-        setLoading(false);
-      }
-    };
-    fetchExercises();
-  }, []);
 
   const filteredExercises = exercises.filter(
     (e) =>

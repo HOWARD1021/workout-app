@@ -5,12 +5,13 @@ import { useWorkout } from "@/contexts/WorkoutContext";
 import * as api from "@/lib/api";
 
 const route = vi.hoisted(() => ({ pathname: "/log" }));
+const auth = vi.hoisted(() => ({ userId: "user-1" }));
 vi.mock("next/navigation", () => ({
   usePathname: () => route.pathname,
   useRouter: () => ({ push: vi.fn() }),
 }));
 vi.mock("@/lib/auth-client", () => ({
-  useSession: () => ({ data: { user: { id: "user-1" } }, isPending: false }),
+  useSession: () => ({ data: { user: { id: auth.userId } }, isPending: false }),
 }));
 vi.mock("@/hooks/usePreviousExerciseData", () => ({
   usePreviousExerciseData: () => ({ getPrevious: () => "--", fetchForExercise: vi.fn() }),
@@ -32,6 +33,7 @@ function WorkoutPage() {
 beforeEach(() => {
   vi.useFakeTimers();
   route.pathname = "/log";
+  auth.userId = "user-1";
   const storage = new Map<string, string>();
   vi.stubGlobal("localStorage", {
     getItem: (key: string) => storage.get(key) ?? null,
@@ -56,4 +58,18 @@ it("keeps the workout and rest countdown running while browsing another page", a
   expect(screen.getByText("active")).toBeInTheDocument();
   expect(screen.getByText("remaining 55")).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: /運動中/ })).not.toBeInTheDocument();
+});
+
+it("starts a fresh provider when the authenticated user changes", async () => {
+  const view = render(<WorkoutSessionProvider><WorkoutPage /></WorkoutSessionProvider>);
+  await act(async () => { await Promise.resolve(); });
+  fireEvent.click(screen.getByRole("button", { name: "start" }));
+  expect(screen.getByText("active")).toBeInTheDocument();
+
+  auth.userId = "user-2";
+  view.rerender(<WorkoutSessionProvider><WorkoutPage /></WorkoutSessionProvider>);
+  await act(async () => { await Promise.resolve(); });
+
+  expect(screen.getByText("inactive")).toBeInTheDocument();
+  expect(screen.getByText(/remaining/)).toHaveTextContent("remaining");
 });

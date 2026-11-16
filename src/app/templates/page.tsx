@@ -27,6 +27,7 @@ import {
   Loader2,
 } from "lucide-react";
 import { useTranslation } from "@/lib/i18n";
+import { useWorkout } from "@/contexts/WorkoutContext";
 
 interface Template {
   id: string;
@@ -36,13 +37,6 @@ interface Template {
   isFavorite: boolean;
   useCount: number;
   exercise_count: number;
-}
-
-interface Exercise {
-  id: string;
-  name: string;
-  type: string;
-  muscleGroup: string;
 }
 
 interface TemplateExercise {
@@ -72,7 +66,6 @@ const MUSCLE_GROUP_COLORS: Record<string, string> = {
 
 export default function TemplatesPage() {
   const [templates, setTemplates] = useState<Template[]>([]);
-  const [exercises, setExercises] = useState<Exercise[]>([]);
   const [loading, setLoading] = useState(true);
   const [editorOpen, setEditorOpen] = useState(false);
   const [editingTemplate, setEditingTemplate] = useState<{
@@ -92,6 +85,7 @@ export default function TemplatesPage() {
   const [expandedTemplate, setExpandedTemplate] = useState<string | null>(null);
   const [templateExercises, setTemplateExercises] = useState<Record<string, TemplateExercise[]>>({});
   const { t } = useTranslation();
+  const exercises = useWorkout({ optional: true })?.exercises ?? [];
 
   const fetchTemplates = useCallback(async () => {
     try {
@@ -105,23 +99,11 @@ export default function TemplatesPage() {
     }
   }, []);
 
-  const fetchExercises = useCallback(async () => {
-    try {
-      const res = await fetch("/api/exercises");
-      if (res.ok) {
-        const data = await res.json() as Exercise[];
-        setExercises(data);
-      }
-    } catch (error) {
-      console.error("Failed to fetch exercises:", error);
-    }
-  }, []);
-
   useEffect(() => {
     let mounted = true;
     
     const loadData = async () => {
-      await Promise.all([fetchTemplates(), fetchExercises()]);
+      await fetchTemplates();
       if (mounted) {
         setLoading(false);
       }
@@ -132,7 +114,7 @@ export default function TemplatesPage() {
     return () => {
       mounted = false;
     };
-  }, [fetchTemplates, fetchExercises]);
+  }, [fetchTemplates]);
 
   const fetchTemplateExercises = async (templateId: string) => {
     if (templateExercises[templateId]) return;
@@ -416,7 +398,12 @@ export default function TemplatesPage() {
         }}
         onSave={handleSave}
         initialData={editingTemplate}
-        exercises={exercises}
+        exercises={exercises.map((exercise) => ({
+          id: exercise.id,
+          name: exercise.name,
+          type: exercise.type || "Other",
+          muscleGroup: exercise.muscleGroup || "Other",
+        }))}
       />
 
       {/* Delete Confirmation Dialog */}
