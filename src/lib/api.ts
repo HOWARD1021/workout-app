@@ -136,6 +136,25 @@ export const exercisesApi = {
 // Workouts
 export const workoutsApi = {
   list: () => fetchApi<Workout[]>("/workouts"),
+  history: (cursor?: string | null) =>
+    fetchApi<WorkoutHistoryPage>(
+      `/workouts/history${
+        cursor ? `?cursor=${encodeURIComponent(cursor)}` : ""
+      }`
+    ),
+  summary: (params: WorkoutSummaryParams) => {
+    const search = new URLSearchParams({
+      weekStart: params.weekStart,
+      monthStart: params.monthStart,
+      recentStart: params.recentStart,
+    });
+    if (params.membershipStart) {
+      search.set("membershipStart", params.membershipStart);
+    }
+    return fetchApi<WorkoutSummary>(
+      `/workouts/summary?${search.toString()}`
+    );
+  },
   create: (data: {
     id?: string;
     started_at: string;
@@ -224,6 +243,54 @@ export interface Workout {
     exerciseId: string;
     exercise?: { muscleGroup: string | null };
   }>;
+}
+
+export interface WorkoutHistoryPage {
+  workouts: Workout[];
+  nextCursor: string | null;
+}
+
+export interface WorkoutSummaryParams {
+  weekStart: string;
+  monthStart: string;
+  recentStart: string;
+  membershipStart?: string | null;
+}
+
+export interface WorkoutSummary {
+  totalSessions: number;
+  totalVolumeKg: number;
+  thisWeekWorkouts: number;
+  thisMonthWorkouts: number;
+  workoutsSinceMembership: number;
+  lastWorkoutAt: string | null;
+  recentWorkoutDates: string[];
+}
+
+export function getWorkoutSummaryDateParams(
+  now = new Date()
+): Pick<WorkoutSummaryParams, "weekStart" | "monthStart" | "recentStart"> {
+  const today = new Date(now);
+  today.setHours(0, 0, 0, 0);
+
+  const weekStart = new Date(today);
+  const dayOfWeek = weekStart.getDay();
+  weekStart.setDate(
+    weekStart.getDate() - (dayOfWeek === 0 ? 6 : dayOfWeek - 1)
+  );
+
+  const monthStart = new Date(today.getFullYear(), today.getMonth(), 1);
+  const oldestStreakDate = new Date(today);
+  oldestStreakDate.setDate(oldestStreakDate.getDate() - 364);
+  const recentStart = `${
+    oldestStreakDate.toISOString().split("T")[0]
+  }T00:00:00.000Z`;
+
+  return {
+    weekStart: weekStart.toISOString(),
+    monthStart: monthStart.toISOString(),
+    recentStart,
+  };
 }
 
 export interface WorkoutTemplate {

@@ -15,6 +15,7 @@ import { useI18n } from "@/lib/i18n";
 import {
   achievementsApi,
   analyticsApi,
+  getWorkoutSummaryDateParams,
   workoutsApi,
   type AchievementWithStatus,
   type MonthlyRecapData,
@@ -114,15 +115,24 @@ export default function WorkoutComplete({ summary, onDone }: WorkoutCompleteProp
       // Calculate membership cost efficiency
       const membership = loadMembership();
       if (membership) {
-        workoutsApi.list().then((workouts) => {
-          const count = workouts.filter(
-            (w) => new Date(w.startedAt) >= new Date(membership.startDate)
-          ).length;
-          if (count > 0) {
-            const stats = calculateMembershipStats(membership, count);
-            setCostStats({ costPerVisit: stats.costPerVisit, nextVisitCost: stats.nextVisitCost });
-          }
-        }).catch(console.error);
+        const membershipStart = new Date(membership.startDate);
+        if (!Number.isNaN(membershipStart.getTime())) {
+          workoutsApi.summary({
+            ...getWorkoutSummaryDateParams(),
+            membershipStart: membershipStart.toISOString(),
+          }).then(({ workoutsSinceMembership }) => {
+            if (workoutsSinceMembership > 0) {
+              const stats = calculateMembershipStats(
+                membership,
+                workoutsSinceMembership
+              );
+              setCostStats({
+                costPerVisit: stats.costPerVisit,
+                nextVisitCost: stats.nextVisitCost,
+              });
+            }
+          }).catch(console.error);
+        }
       }
 
       const monthRange = getLocalMonthRange();

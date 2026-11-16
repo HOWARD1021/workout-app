@@ -6,7 +6,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { ArrowLeft, Wallet, Calendar, TrendingDown, Dumbbell } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { workoutsApi, type Workout } from "@/lib/api";
+import { getWorkoutSummaryDateParams, workoutsApi } from "@/lib/api";
 import { useTranslation } from "@/lib/i18n";
 import { useI18n } from "@/lib/i18n";
 import {
@@ -26,7 +26,7 @@ export default function MembershipPage() {
     if (typeof window === "undefined") return null;
     return loadMembership();
   });
-  const [workouts, setWorkouts] = useState<Workout[]>([]);
+  const [workoutsSinceStart, setWorkoutsSinceStart] = useState(0);
   const [loading, setLoading] = useState(true);
 
   // Form state - initialize from saved membership
@@ -36,38 +36,73 @@ export default function MembershipPage() {
   const [editing, setEditing] = useState(() => !membership);
 
   useEffect(() => {
+    let cancelled = false;
+    if (!membership) {
+      Promise.resolve().then(() => {
+        if (!cancelled) {
+          setWorkoutsSinceStart(0);
+          setLoading(false);
+        }
+      });
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    const membershipStart = new Date(membership.startDate);
+    if (Number.isNaN(membershipStart.getTime())) {
+      Promise.resolve().then(() => {
+        if (!cancelled) {
+          setWorkoutsSinceStart(0);
+          setLoading(false);
+        }
+      });
+      return () => {
+        cancelled = true;
+      };
+    }
+
     workoutsApi
-      .list()
-      .then((data) => {
-        setWorkouts(data);
-        setLoading(false);
+      .summary({
+        ...getWorkoutSummaryDateParams(),
+        membershipStart: membershipStart.toISOString(),
+      })
+      .then((summary) => {
+        if (!cancelled) {
+          setWorkoutsSinceStart(summary.workoutsSinceMembership);
+          setLoading(false);
+        }
       })
       .catch((err) => {
         console.error(err);
-        setLoading(false);
+        if (!cancelled) {
+          setWorkoutsSinceStart(0);
+          setLoading(false);
+        }
       });
-  }, []);
+
+    return () => {
+      cancelled = true;
+    };
+  }, [membership]);
 
   const handleSave = () => {
     const costNum = parseFloat(cost);
     if (isNaN(costNum) || costNum <= 0 || !startDate) return;
     const data: MembershipData = { cost: costNum, period, startDate };
     saveMembership(data);
+    setLoading(true);
     setMembership(data);
     setEditing(false);
   };
 
   const handleClear = () => {
     saveMembership(null);
+    setLoading(false);
     setMembership(null);
     setCost("");
     setEditing(true);
   };
-
-  // Calculate stats
-  const workoutsSinceStart = membership
-    ? workouts.filter((w) => new Date(w.startedAt) >= new Date(membership.startDate)).length
-    : 0;
 
   const mStats = membership
     ? calculateMembershipStats(membership, workoutsSinceStart)
