@@ -68,17 +68,15 @@ export async function POST(request: Request) {
 
     const totalWorkouts = userWorkouts.length;
 
-    // Total volume
-    let totalVolume = 0;
-    for (const w of userWorkouts) {
-      const logs = await db
-        .select()
-        .from(workoutLogs)
-        .where(eq(workoutLogs.workoutId, w.id));
-      for (const log of logs) {
-        totalVolume += (log.weight || 0) * (log.reps || 0);
-      }
-    }
+    // Total volume from one user-scoped aggregate instead of one query per workout.
+    const volumeResult = await db
+      .select({
+        totalVolume: sql<number>`COALESCE(SUM(COALESCE(${workoutLogs.weight}, 0) * COALESCE(${workoutLogs.reps}, 0)), 0)`,
+      })
+      .from(workoutLogs)
+      .innerJoin(workouts, eq(workoutLogs.workoutId, workouts.id))
+      .where(and(eq(workouts.userId, user.id), isNull(workouts.deletedAt)));
+    const totalVolume = Number(volumeResult[0]?.totalVolume ?? 0);
 
     // Template used count
     const templateUsed = userWorkouts.filter((w) => w.templateId !== null).length;
