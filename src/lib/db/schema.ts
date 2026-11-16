@@ -1,4 +1,10 @@
-import { sqliteTable, text, integer, real } from "drizzle-orm/sqlite-core";
+import {
+  sqliteTable,
+  text,
+  integer,
+  real,
+  index,
+} from "drizzle-orm/sqlite-core";
 import { sql } from "drizzle-orm";
 
 // Better Auth tables
@@ -152,24 +158,28 @@ export const workoutSaveEvents = sqliteTable("workout_save_events", {
 });
 
 // workout_logs 詳細組數記錄
-export const workoutLogs = sqliteTable("workout_logs", {
-  id: text("id")
-    .primaryKey()
-    .$defaultFn(() => crypto.randomUUID()),
-  workoutId: text("workout_id")
-    .notNull()
-    .references(() => workouts.id, { onDelete: "cascade" }),
-  exerciseId: text("exercise_id")
-    .notNull()
-    .references(() => exercises.id),
-  setOrder: integer("set_order").default(0),
-  weight: real("weight"),
-  reps: integer("reps"),
-  distanceKm: real("distance_km"),
-  durationMinutes: real("duration_minutes"),
-  note: text("note"),
-  createdAt: text("created_at").default(sql`(datetime('now'))`),
-});
+export const workoutLogs = sqliteTable(
+  "workout_logs",
+  {
+    id: text("id")
+      .primaryKey()
+      .$defaultFn(() => crypto.randomUUID()),
+    workoutId: text("workout_id")
+      .notNull()
+      .references(() => workouts.id, { onDelete: "cascade" }),
+    exerciseId: text("exercise_id")
+      .notNull()
+      .references(() => exercises.id),
+    setOrder: integer("set_order").default(0),
+    weight: real("weight"),
+    reps: integer("reps"),
+    distanceKm: real("distance_km"),
+    durationMinutes: real("duration_minutes"),
+    note: text("note"),
+    createdAt: text("created_at").default(sql`(datetime('now'))`),
+  },
+  (table) => [index("idx_workout_logs_workout_id").on(table.workoutId)]
+);
 
 // achievements 成就定義
 export const achievements = sqliteTable("achievements", {
