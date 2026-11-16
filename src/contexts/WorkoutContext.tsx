@@ -76,8 +76,10 @@ interface WorkoutContextValue {
 
   // Exercise list (for picker)
   exercises: Exercise[];
+  isExercisesLoading: boolean;
 
   // Actions
+  reloadExercises: () => Promise<Exercise[]>;
   startWorkout: (templateId?: string | null) => void;
   finishWorkout: () => Promise<boolean>;
   discardWorkout: () => void;
@@ -207,13 +209,16 @@ function loadSession(storageKey: string): PersistedWorkout | null {
 
 const WorkoutContext = createContext<WorkoutContextValue | null>(null);
 
-// Home and /log mount separate providers. Transfer only the user's start choice;
-// the destination owns initialization and the existing persisted session format.
+// Keep a start choice available until /log consumes it after navigation.
 const pendingWorkoutStarts = new Map<string, { templateId: string | null | undefined }>();
 
-export function useWorkout() {
+export function useWorkout(options: { optional: true }): WorkoutContextValue | null;
+export function useWorkout(options?: { optional?: false }): WorkoutContextValue;
+export function useWorkout(options: { optional?: boolean } = {}) {
   const ctx = useContext(WorkoutContext);
-  if (!ctx) throw new Error("useWorkout must be used within WorkoutProvider");
+  if (!ctx && !options.optional) {
+    throw new Error("useWorkout must be used within WorkoutProvider");
+  }
   return ctx;
 }
 
@@ -250,6 +255,8 @@ export function WorkoutProvider({
 
   // ── Exercise list ──
   const [exercises, setExercises] = useState<Exercise[]>([]);
+  const [isExercisesLoading, setIsExercisesLoading] = useState(true);
+  const exercisesRequestRef = useRef(0);
 
   // ── Rest timer ──
   const [restTimer, setRestTimer] = useState<number | null>(null);
@@ -348,10 +355,26 @@ export function WorkoutProvider({
     };
   }, [ensureAudioContext]);
 
-  // ── Fetch exercises on mount ──
-  useEffect(() => {
-    exercisesApi.list().then(setExercises).catch(console.error);
+  const reloadExercises = useCallback(async () => {
+    const request = ++exercisesRequestRef.current;
+    setIsExercisesLoading(true);
+    try {
+      const nextExercises = await exercisesApi.list();
+      if (request === exercisesRequestRef.current) {
+        setExercises(nextExercises);
+      }
+      return nextExercises;
+    } finally {
+      if (request === exercisesRequestRef.current) {
+        setIsExercisesLoading(false);
+      }
+    }
   }, []);
+
+  // One provider owns the catalog so pages can share it and explicitly refresh it.
+  useEffect(() => {
+    void reloadExercises().catch(console.error);
+  }, [reloadExercises]);
 
   // ── Re-resolve cached exercise IDs after the catalog loads ──
   useEffect(() => {
@@ -1010,6 +1033,8 @@ export function WorkoutProvider({
     REST_TIME_OPTIONS,
     getPrevious,
     exercises,
+    isExercisesLoading,
+    reloadExercises,
     startWorkout,
     finishWorkout,
     discardWorkout,

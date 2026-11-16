@@ -6,7 +6,8 @@ import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { exercisesApi, goalsApi, type Exercise, type GoalType, type TrainingReviewData, type Workout } from "@/lib/api";
+import { goalsApi, type Exercise, type GoalType, type TrainingReviewData, type Workout } from "@/lib/api";
+import { useWorkout } from "@/contexts/WorkoutContext";
 
 const groupLabels: Record<string, string> = {
   Chest: "胸",
@@ -40,6 +41,17 @@ function GoalSetup({ exercises, onCreated }: { exercises: Exercise[]; onCreated:
   const [target, setTarget] = useState("100");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const strengthExercises = exercises.filter(
+      (exercise) => exercise.type === "Strength" || !exercise.type,
+    );
+    setExerciseId((current) =>
+      strengthExercises.some((exercise) => exercise.id === current)
+        ? current
+        : strengthExercises[0]?.id || "",
+    );
+  }, [exercises]);
 
   const submit = async () => {
     setSaving(true);
@@ -181,29 +193,27 @@ function HistoricalTraining({ workouts }: { workouts: Workout[] }) {
 
 export default function TrainingReview() {
   const router = useRouter();
+  const workout = useWorkout({ optional: true });
+  const exercises = workout?.exercises ?? [];
   const [review, setReview] = useState<TrainingReviewData | null>(null);
-  const [exercises, setExercises] = useState<Exercise[]>([]);
   const [workouts, setWorkouts] = useState<Workout[]>([]);
   const [loading, setLoading] = useState(true);
   const [historyCount, setHistoryCount] = useState(0);
 
   const refresh = useCallback(async () => {
-    const [nextReview, exerciseList] = await Promise.all([goalsApi.review(), exercisesApi.list().catch(() => [])]);
+    const nextReview = await goalsApi.review();
     setReview(nextReview);
-    setExercises(exerciseList);
   }, []);
   useEffect(() => {
     let cancelled = false;
     const loadInitialReview = async () => {
       try {
-        const [nextReview, exerciseList, workoutResponse] = await Promise.all([
+        const [nextReview, workoutResponse] = await Promise.all([
           goalsApi.review(),
-          exercisesApi.list().catch(() => []),
           fetch("/api/workouts", { credentials: "include" }).then((response) => response.ok ? response.json() : []).catch(() => []),
         ]);
         if (cancelled) return;
         setReview(nextReview);
-        setExercises(exerciseList);
         setWorkouts(Array.isArray(workoutResponse) ? workoutResponse : []);
         setHistoryCount(Array.isArray(workoutResponse) ? workoutResponse.length : 0);
       } finally {

@@ -226,28 +226,35 @@ export async function GET(request: Request) {
       .where(and(isNull(workouts.deletedAt), eq(workouts.userId, user.id)))
       .orderBy(desc(workouts.startedAt));
 
-    const workoutsWithLogs = await Promise.all(
-      result.map(async (workout) => {
-        const logs = await db
-          .select({
-            id: workoutLogs.id,
-            weight: workoutLogs.weight,
-            reps: workoutLogs.reps,
-            exerciseId: workoutLogs.exerciseId,
-            exercise: {
-              muscleGroup: exercises.muscleGroup,
-            },
-          })
-          .from(workoutLogs)
-          .leftJoin(exercises, eq(workoutLogs.exerciseId, exercises.id))
-          .where(eq(workoutLogs.workoutId, workout.id));
+    // Batch by workout ids (D1 caps bound parameters at 100 per statement)
+    const logsByWorkout = new Map<string, unknown[]>();
+    const ids = result.map((w) => w.id);
+    for (let i = 0; i < ids.length; i += 90) {
+      const rows = await db
+        .select({
+          id: workoutLogs.id,
+          workoutId: workoutLogs.workoutId,
+          weight: workoutLogs.weight,
+          reps: workoutLogs.reps,
+          exerciseId: workoutLogs.exerciseId,
+          exercise: {
+            muscleGroup: exercises.muscleGroup,
+          },
+        })
+        .from(workoutLogs)
+        .leftJoin(exercises, eq(workoutLogs.exerciseId, exercises.id))
+        .where(inArray(workoutLogs.workoutId, ids.slice(i, i + 90)));
+      for (const { workoutId, ...log } of rows) {
+        const list = logsByWorkout.get(workoutId) ?? [];
+        list.push(log);
+        logsByWorkout.set(workoutId, list);
+      }
+    }
 
-        return {
-          ...workout,
-          workout_logs: logs,
-        };
-      })
-    );
+    const workoutsWithLogs = result.map((workout) => ({
+      ...workout,
+      workout_logs: logsByWorkout.get(workout.id) ?? [],
+    }));
 
     return NextResponse.json(workoutsWithLogs);
   } catch {

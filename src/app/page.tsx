@@ -3,7 +3,6 @@
 import WorkoutDashboard from "@/components/WorkoutDashboard";
 import GoogleSignInButton from "@/components/GoogleSignInButton";
 import DuckMascot from "@/components/DuckMascot";
-import { WorkoutProvider } from "@/contexts/WorkoutContext";
 import { useSession } from "@/lib/auth-client";
 import { useTranslation } from "@/lib/i18n";
 import { DotLottieReact } from "@lottiefiles/dotlottie-react";
@@ -53,9 +52,5 @@ export default function Home() {
     );
   }
 
-  return (
-    <WorkoutProvider key={session.user.id} userId={session.user.id}>
-      <WorkoutDashboard />
-    </WorkoutProvider>
-  );
+  return <WorkoutDashboard />;
 }
