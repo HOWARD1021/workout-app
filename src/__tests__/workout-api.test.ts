@@ -44,8 +44,10 @@ vi.mock("@/lib/db", () => {
   type MockColumn = { table: string };
   type MockCondition = {
     operator?: string;
+    column?: unknown;
     value?: unknown;
     values?: unknown[];
+    conditions?: unknown[];
   };
   type MockLogRow = Record<string, unknown> & { workoutId: string };
 
@@ -55,10 +57,13 @@ vi.mock("@/lib/db", () => {
     logBatches: [] as string[][],
     findWorkoutResults: [] as unknown[][],
     exerciseRows: [] as unknown[],
+    updates: [] as Array<Record<string, unknown>>,
+    updateError: null as Error | null,
   };
   const batch = vi.fn(async (queries: unknown[]) =>
     queries.map(() => ({ success: true }))
   );
+  const remove = vi.fn(async () => ({ success: true }));
 
   const projectRow = (
     selection: Record<string, unknown> | undefined,
@@ -135,6 +140,54 @@ vi.mock("@/lib/db", () => {
         values,
       })),
     })),
+    update: vi.fn((table: MockColumn | string) => {
+      const tableName = typeof table === "string" ? table : table.table;
+      return {
+        set: (values: Record<string, unknown>) => ({
+          where: (condition: MockCondition) => ({
+            returning: async () => {
+              if (state.updateError) throw state.updateError;
+
+              state.updates.push({ table: tableName, values, condition });
+              if (tableName !== tables.workouts) return [];
+
+              const conditions =
+                condition.operator === "and"
+                  ? ((condition.conditions ?? []) as MockCondition[])
+                  : [condition];
+              const idCondition = conditions.find(
+                (candidate) =>
+                  candidate.operator === "eq" &&
+                  candidate.column === "workouts.id"
+              );
+              const userCondition = conditions.find(
+                (candidate) =>
+                  candidate.operator === "eq" &&
+                  candidate.column === "workouts.user_id"
+              );
+              const rejectsDeleted = conditions.some(
+                (candidate) =>
+                  candidate.operator === "isNull" &&
+                  candidate.column === "workouts.deleted_at"
+              );
+              const rows = state.workoutRows as Array<Record<string, unknown>>;
+              const index = rows.findIndex(
+                (row) =>
+                  row.id === idCondition?.value &&
+                  (!userCondition || row.userId === userCondition.value) &&
+                  (!rejectsDeleted || row.deletedAt == null)
+              );
+
+              if (index === -1) return [];
+
+              rows[index] = { ...rows[index], ...values };
+              return [{ id: rows[index].id }];
+            },
+          }),
+        }),
+      };
+    }),
+    delete: remove,
     batch,
   };
 
@@ -179,6 +232,8 @@ async function getMockState() {
         logBatches: string[][];
         findWorkoutResults: unknown[][];
         exerciseRows: unknown[];
+        updates: Array<Record<string, unknown>>;
+        updateError: Error | null;
       };
     }
   ).__mockState;
@@ -188,6 +243,12 @@ async function getBatchMock() {
   const dbModule = await import("@/lib/db");
   return dbModule.getDb({} as D1Database)
     .batch as unknown as ReturnType<typeof vi.fn>;
+}
+
+async function getDeleteMock() {
+  const dbModule = await import("@/lib/db");
+  return dbModule.getDb({} as D1Database)
+    .delete as unknown as ReturnType<typeof vi.fn>;
 }
 
 function makeWorkout(index: number) {
@@ -209,7 +270,10 @@ describe("workouts API", () => {
     state.logBatches = [];
     state.findWorkoutResults = [];
     state.exerciseRows = [{ id: "exercise-1" }];
+    state.updates = [];
+    state.updateError = null;
     (await getBatchMock()).mockClear();
+    (await getDeleteMock()).mockClear();
   });
 
   it("keeps multi-row log inserts below the D1 parameter limit", async () => {
@@ -369,5 +433,128 @@ describe("workouts API", () => {
         exercise: { muscleGroup: "Chest" },
       },
     ]);
+  });
+
+  describe("DELETE /api/workouts/[id]", () => {
+    const context = { params: Promise.resolve({ id: "workout-1" }) };
+
+    function deleteRequest() {
+      return new Request("https://example.com/api/workouts/workout-1", {
+        method: "DELETE",
+      });
+    }
+
+    it("returns 401 without changing workout data when unauthenticated", async () => {
+      const state = await getMockState();
+      state.workoutRows = [
+        { id: "workout-1", userId: "user-1", deletedAt: null },
+      ];
+      const { getCurrentUser } = await import("@/lib/auth");
+      vi.mocked(getCurrentUser).mockResolvedValueOnce(null);
+      const { DELETE } = await import("@/app/api/workouts/[id]/route");
+
+      const response = await DELETE(deleteRequest(), context);
+
+      expect(response.status).toBe(401);
+      expect(state.updates).toEqual([]);
+      expect(await getDeleteMock()).not.toHaveBeenCalled();
+    });
+
+    it("soft-deletes only the current user's active workout and retains logs", async () => {
+      const state = await getMockState();
+      state.workoutRows = [
+        { id: "workout-1", userId: "user-1", deletedAt: null },
+      ];
+      state.logRows = [
+        {
+          workoutId: "workout-1",
+          id: "log-1",
+          weight: 50,
+          reps: 8,
+        },
+      ];
+      const { DELETE } = await import("@/app/api/workouts/[id]/route");
+
+      const response = await DELETE(deleteRequest(), context);
+
+      expect(response.status).toBe(200);
+      await expect(response.json()).resolves.toEqual({ success: true });
+      expect(state.updates).toEqual([
+        expect.objectContaining({
+          table: tables.workouts,
+          values: {
+            deletedAt: expect.any(String),
+          },
+        }),
+      ]);
+      expect(
+        Date.parse(
+          (state.updates[0].values as { deletedAt: string }).deletedAt
+        )
+      ).not.toBeNaN();
+      expect(state.workoutRows).toEqual([
+        expect.objectContaining({
+          id: "workout-1",
+          userId: "user-1",
+          deletedAt: expect.any(String),
+        }),
+      ]);
+      expect(state.logRows).toEqual([
+        expect.objectContaining({ workoutId: "workout-1", id: "log-1" }),
+      ]);
+      expect(await getDeleteMock()).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ["missing", []],
+      [
+        "owned by another user",
+        [{ id: "workout-1", userId: "user-2", deletedAt: null }],
+      ],
+      [
+        "already deleted",
+        [
+          {
+            id: "workout-1",
+            userId: "user-1",
+            deletedAt: "2026-11-01T10:00:00.000Z",
+          },
+        ],
+      ],
+    ])("returns the same 404 for a %s workout", async (_case, workoutRows) => {
+      const state = await getMockState();
+      state.workoutRows = workoutRows;
+      const originalRows = structuredClone(workoutRows);
+      const { DELETE } = await import("@/app/api/workouts/[id]/route");
+
+      const response = await DELETE(deleteRequest(), context);
+
+      expect(response.status).toBe(404);
+      await expect(response.json()).resolves.toEqual({
+        error: "Workout not found",
+      });
+      expect(state.workoutRows).toEqual(originalRows);
+      expect(await getDeleteMock()).not.toHaveBeenCalled();
+    });
+
+    it("returns 500 when the soft-delete update fails", async () => {
+      const state = await getMockState();
+      state.workoutRows = [
+        { id: "workout-1", userId: "user-1", deletedAt: null },
+      ];
+      state.updateError = new Error("D1 unavailable");
+      const { DELETE } = await import("@/app/api/workouts/[id]/route");
+
+      const response = await DELETE(deleteRequest(), context);
+
+      expect(response.status).toBe(500);
+      await expect(response.json()).resolves.toEqual({
+        error: "Failed to delete workout",
+      });
+      expect(state.workoutRows).toEqual([
+        { id: "workout-1", userId: "user-1", deletedAt: null },
+      ]);
+      expect(await getDeleteMock()).not.toHaveBeenCalled();
+    });
   });
 });
