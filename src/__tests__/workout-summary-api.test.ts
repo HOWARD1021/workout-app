@@ -161,6 +161,19 @@ function createDbMock() {
   };
 }
 
+function createSqliteSummaryDb(sqlite: SqliteDatabase) {
+  return {
+    prepare: vi.fn((sql: string) => ({
+      bind: vi.fn((...values: unknown[]) => ({
+        all: vi.fn(async () => ({
+          success: true,
+          results: sqlite.prepare(sql).all(...values),
+        })),
+      })),
+    })),
+  } as unknown as D1Database;
+}
+
 function installLocalStorage(values: Record<string, string>) {
   const storage = new Map(Object.entries(values));
   vi.stubGlobal("localStorage", {
@@ -280,6 +293,62 @@ describe("workout summary API", () => {
         "2026-11-10",
         "2026-11-02",
       ]);
+    } finally {
+      sqlite.close();
+    }
+  });
+
+  it("drops a record from summary counts after it is soft-deleted", async () => {
+    const sqlite = new DatabaseSync(":memory:");
+    sqlite.exec(`
+      CREATE TABLE workouts (
+        id TEXT PRIMARY KEY,
+        user_id TEXT,
+        started_at TEXT NOT NULL,
+        deleted_at TEXT
+      );
+      CREATE TABLE workout_logs (
+        id TEXT PRIMARY KEY,
+        workout_id TEXT NOT NULL,
+        weight REAL,
+        reps INTEGER
+      );
+      INSERT INTO workouts VALUES
+        ('w1', 'user-1', '2026-11-16T00:30:00+08:00', NULL),
+        ('foreign', 'user-2', '2026-11-16T10:00:00.000Z', NULL);
+      INSERT INTO workout_logs VALUES
+        ('l1', 'w1', 50, 8),
+        ('l2', 'foreign', 1000, 1);
+    `);
+    dbState.db = createSqliteSummaryDb(sqlite);
+
+    try {
+      const { GET } = await import("@/app/api/workouts/summary/route");
+      const beforeResponse = await GET(
+        new Request(
+          "https://example.com/api/workouts/summary?weekStart=2026-11-16T00%3A00%3A00.000Z&monthStart=2026-11-01T00%3A00%3A00.000Z&recentStart=2026-11-01T00%3A00%3A00.000Z"
+        )
+      );
+      await expect(beforeResponse.json()).resolves.toMatchObject({
+        totalSessions: 1,
+        totalVolumeKg: 400,
+        recentWorkoutDates: ["2026-11-15"],
+      });
+
+      sqlite.exec(
+        "UPDATE workouts SET deleted_at = '2026-11-17T00:00:00.000Z' WHERE id = 'w1'"
+      );
+
+      const afterResponse = await GET(
+        new Request(
+          "https://example.com/api/workouts/summary?weekStart=2026-11-16T00%3A00%3A00.000Z&monthStart=2026-11-01T00%3A00%3A00.000Z&recentStart=2026-11-01T00%3A00%3A00.000Z"
+        )
+      );
+      await expect(afterResponse.json()).resolves.toMatchObject({
+        totalSessions: 0,
+        totalVolumeKg: 0,
+        recentWorkoutDates: [],
+      });
     } finally {
       sqlite.close();
     }

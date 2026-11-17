@@ -155,6 +155,10 @@ export const workoutsApi = {
       `/workouts/summary?${search.toString()}`
     );
   },
+  delete: (id: string) =>
+    fetchApi<{ success: boolean }>(`/workouts/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+    }),
   create: (data: {
     id?: string;
     started_at: string;

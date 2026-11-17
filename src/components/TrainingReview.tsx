@@ -1,8 +1,27 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { ArrowLeft, CalendarCheck, ChevronDown, Dumbbell, Plus, Target, TrendingUp } from "lucide-react";
+import {
+  ArrowLeft,
+  CalendarCheck,
+  ChevronDown,
+  Dumbbell,
+  Plus,
+  Target,
+  Trash2,
+  TrendingUp,
+} from "lucide-react";
 import { useRouter } from "next/navigation";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -42,6 +61,27 @@ function formatValue(value: number | null, type: GoalType) {
 
 function formatDate(value: string) {
   return new Date(value).toLocaleDateString("zh-TW", { month: "numeric", day: "numeric" });
+}
+
+function formatTime(value: string) {
+  return new Date(value).toLocaleTimeString("zh-TW", {
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  });
+}
+
+function formatHistoryReference(workout: Workout, workouts: Workout[]) {
+  const date = formatDate(workout.startedAt);
+  const sameDate = workouts.filter(
+    (item) => formatDate(item.startedAt) === date
+  );
+  if (sameDate.length > 1) {
+    const position =
+      sameDate.findIndex((item) => item.id === workout.id) + 1;
+    return `${date} 第 ${position} 筆`;
+  }
+  return `${date} ${formatTime(workout.startedAt)}`;
 }
 
 function GoalSetup({ exercises, onCreated }: { exercises: Exercise[]; onCreated: () => Promise<void> }) {
@@ -212,6 +252,8 @@ function HistoricalTraining({
   loadingMore,
   error,
   onLoadMore,
+  onDelete,
+  deletingId,
 }: {
   workouts: Workout[];
   count: number;
@@ -219,9 +261,78 @@ function HistoricalTraining({
   loadingMore: boolean;
   error: string | null;
   onLoadMore: () => Promise<void>;
+  onDelete: (workout: Workout) => void;
+  deletingId: string | null;
 }) {
-  if (workouts.length === 0) return null;
-  return <Card className="border border-[#e6e6eb] bg-white"><CardHeader className="pb-3"><CardTitle className="text-base text-[#202124]">歷史訓練紀錄</CardTitle><p className="text-sm text-[#73747c]">共 {count} 次完整紀錄；未列入目前目標的內容仍保留。</p></CardHeader><CardContent><div className="space-y-2">{workouts.map((workout) => <div className="flex items-center justify-between rounded-xl bg-[#f7f7f9] px-3 py-2.5" data-testid="history-item" key={workout.id}><div><p className="text-sm font-semibold text-[#292a31]">{formatDate(workout.startedAt)}</p><p className="text-xs text-[#73747c]">{workout.workout_logs?.length || 0} 組</p></div><span className="text-xs text-[#73747c]">{workout.endedAt ? "已完成" : "未完成"}</span></div>)}</div>{error && <p className="mt-3 text-sm text-[#d64545]">{error}</p>}{nextCursor && <Button className="mt-3 w-full" disabled={loadingMore} variant="outline" onClick={() => void onLoadMore()}>{loadingMore ? "載入中…" : "載入更多"}</Button>}</CardContent></Card>;
+  if (workouts.length === 0 && !nextCursor && !error) return null;
+  return (
+    <Card className="border border-[#e6e6eb] bg-white">
+      <CardHeader className="pb-3">
+        <CardTitle className="text-base text-[#202124]">歷史訓練紀錄</CardTitle>
+        <p className="text-sm text-[#73747c]">
+          共 {count} 次完整紀錄；未列入目前目標的內容仍保留。
+        </p>
+      </CardHeader>
+      <CardContent>
+        {workouts.length === 0 ? (
+          <p className="py-4 text-center text-sm text-[#73747c]">
+            {nextCursor
+              ? "目前載入的紀錄已刪除，仍有更早紀錄可載入。"
+              : "目前沒有可顯示的訓練紀錄。"}
+          </p>
+        ) : (
+          <div className="space-y-2">
+            {workouts.map((workout) => (
+              <div
+                className="flex items-center justify-between rounded-xl bg-[#f7f7f9] px-3 py-2.5"
+                data-testid="history-item"
+                key={workout.id}
+              >
+                <div>
+                  <p className="text-sm font-semibold text-[#292a31]">
+                    {formatHistoryReference(workout, workouts)}
+                  </p>
+                  <p className="text-xs text-[#73747c]">
+                    {workout.workout_logs?.length || 0} 組
+                  </p>
+                </div>
+                <div className="flex items-center gap-1">
+                  <span className="text-xs text-[#73747c]">
+                    {workout.endedAt ? "已完成" : "未完成"}
+                  </span>
+                  <Button
+                    aria-label={`刪除「${formatHistoryReference(workout, workouts)}」的訓練紀錄`}
+                    disabled={!!deletingId}
+                    size="icon-sm"
+                    type="button"
+                    variant="ghost"
+                    onClick={() => onDelete(workout)}
+                  >
+                    <Trash2 className="h-4 w-4 text-[#d64545]" />
+                  </Button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+        {error && (
+          <p className="mt-3 text-sm text-[#d64545]" role="alert">
+            {error}
+          </p>
+        )}
+        {nextCursor && (
+          <Button
+            className="mt-3 w-full"
+            disabled={loadingMore}
+            variant="outline"
+            onClick={() => void onLoadMore()}
+          >
+            {loadingMore ? "載入中…" : "載入更多"}
+          </Button>
+        )}
+      </CardContent>
+    </Card>
+  );
 }
 
 export default function TrainingReview() {
@@ -235,6 +346,8 @@ export default function TrainingReview() {
   const [historyCursor, setHistoryCursor] = useState<string | null>(null);
   const [loadingMoreHistory, setLoadingMoreHistory] = useState(false);
   const [historyError, setHistoryError] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<Workout | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
     const nextReview = await goalsApi.review();
@@ -294,6 +407,39 @@ export default function TrainingReview() {
     }
   }, [historyCursor, loadingMoreHistory]);
 
+  const deleteWorkout = useCallback(async () => {
+    if (!deleteTarget || deletingId) return;
+
+    const target = deleteTarget;
+    setDeletingId(target.id);
+    setHistoryError(null);
+    try {
+      await workoutsApi.delete(target.id);
+    } catch {
+      setDeleteTarget(null);
+      setHistoryError("刪除訓練紀錄失敗，請重試。");
+      setDeletingId(null);
+      return;
+    }
+
+    setWorkouts((current) =>
+      current.filter((workout) => workout.id !== target.id)
+    );
+    setDeleteTarget(null);
+    try {
+      const [nextReview, nextSummary] = await Promise.all([
+        goalsApi.review(),
+        workoutsApi.summary(getWorkoutSummaryDateParams()),
+      ]);
+      setReview(nextReview);
+      setHistoryCount(nextSummary.totalSessions);
+    } catch {
+      setHistoryError("紀錄已刪除，但重新整理統計失敗，請重新載入。");
+    } finally {
+      setDeletingId(null);
+    }
+  }, [deleteTarget, deletingId]);
+
   if (loading || !review) return <div className="flex min-h-screen items-center justify-center bg-[#f7f7f9] text-[#73747c]">載入訓練回顧…</div>;
   const goal = review.activeGoal;
   const summary = review.progressSummary;
@@ -308,8 +454,50 @@ export default function TrainingReview() {
         <GrowthCurve review={review} /><TrainingTimeline review={review} />
         <div className="grid grid-cols-2 gap-3"><Card className="border border-[#e6e6eb] bg-white"><CardContent className="p-4"><Dumbbell className="h-5 w-5 text-[#1CB0F6]" /><p className="mt-3 text-2xl font-bold text-[#202124]">{review.supportingMetrics.frequency.value}</p><p className="text-xs text-[#73747c]">本週訓練次數</p></CardContent></Card><Card className="border border-[#e6e6eb] bg-white"><CardContent className="p-4"><TrendingUp className="h-5 w-5 text-[#58CC02]" /><p className="mt-3 text-2xl font-bold text-[#202124]">{Math.round(review.supportingMetrics.volume.value).toLocaleString()}</p><p className="text-xs text-[#73747c]">本週訓練量 kg</p></CardContent></Card></div>
       </>}
-      <HistoricalTraining workouts={workouts} count={historyCount} nextCursor={historyCursor} loadingMore={loadingMoreHistory} error={historyError} onLoadMore={loadMoreHistory} />
+      <HistoricalTraining
+        workouts={workouts}
+        count={historyCount}
+        nextCursor={historyCursor}
+        loadingMore={loadingMoreHistory}
+        error={historyError}
+        onLoadMore={loadMoreHistory}
+        onDelete={(workout) => {
+          setHistoryError(null);
+          setDeleteTarget(workout);
+        }}
+        deletingId={deletingId}
+      />
       <Button className="w-full" variant="outline" onClick={() => router.push("/log")}><Plus className="h-4 w-4" />記錄訓練</Button>
     </div>
+    <AlertDialog
+      open={!!deleteTarget}
+      onOpenChange={(open) => {
+        if (!open && !deletingId) setDeleteTarget(null);
+      }}
+    >
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>刪除這筆訓練紀錄？</AlertDialogTitle>
+          <AlertDialogDescription>
+            {deleteTarget
+              ? `「${formatHistoryReference(deleteTarget, workouts)}」的紀錄將不再計入訓練回顧與摘要。`
+              : "這筆紀錄將不再計入訓練回顧與摘要。"}
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel disabled={!!deletingId}>取消</AlertDialogCancel>
+          <AlertDialogAction
+            className="bg-[#d64545] text-white hover:bg-[#bd3535]"
+            disabled={!!deletingId}
+            onClick={(event) => {
+              event.preventDefault();
+              void deleteWorkout();
+            }}
+          >
+            {deletingId ? "刪除中…" : "刪除紀錄"}
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
   </main>;
 }

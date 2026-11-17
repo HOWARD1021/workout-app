@@ -135,6 +135,8 @@ const history = vi.hoisted(() => ({
   historyFn: vi.fn(),
   summaryFn: vi.fn(),
   listFn: vi.fn(),
+  reviewFn: vi.fn(),
+  deleteFn: vi.fn(),
 }));
 
 const authState = vi.hoisted(() => ({
@@ -164,7 +166,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
     ...actual,
     goalsApi: {
       ...actual.goalsApi,
-      review: vi.fn(async () => review.current!),
+      review: history.reviewFn,
       create: vi.fn(),
       updateWeekly: vi.fn(),
       createWeekly: vi.fn(),
@@ -174,6 +176,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
       history: history.historyFn,
       summary: history.summaryFn,
       list: history.listFn,
+      delete: history.deleteFn,
     },
     exercisesApi: {
       ...actual.exercisesApi,
@@ -389,6 +392,31 @@ describe("training review history client", () => {
       "/api/workouts/history?cursor=cursor%20with%2Fslash"
     );
   });
+
+  it("deletes a workout through the encoded item endpoint", async () => {
+    let requestedUrl = "";
+    let requestedMethod = "";
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        requestedUrl = String(input);
+        requestedMethod = init?.method ?? "";
+        return new Response(JSON.stringify({ success: true }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      })
+    );
+    const actualApi = await vi.importActual<typeof import("@/lib/api")>(
+      "@/lib/api"
+    );
+
+    await expect(
+      actualApi.workoutsApi.delete("workout with/slash")
+    ).resolves.toEqual({ success: true });
+    expect(requestedUrl).toBe("/api/workouts/workout%20with%2Fslash");
+    expect(requestedMethod).toBe("DELETE");
+  });
 });
 
 describe("TrainingReview", () => {
@@ -405,6 +433,10 @@ describe("TrainingReview", () => {
     history.summaryFn.mockReset();
     history.summaryFn.mockResolvedValue(pages.summary);
     history.listFn.mockReset();
+    history.reviewFn.mockReset();
+    history.reviewFn.mockImplementation(async () => review.current!);
+    history.deleteFn.mockReset();
+    history.deleteFn.mockResolvedValue({ success: true });
   });
 
   it("prioritizes weekly progress, summary, curve, and focused timeline", async () => {
@@ -434,6 +466,212 @@ describe("TrainingReview", () => {
     );
     expect(history.historyFn).toHaveBeenLastCalledWith("next-page");
     expect(screen.getByText(/共 9 次完整紀錄/)).toBeInTheDocument();
+  });
+
+  it("keeps the record and count unchanged when deletion is cancelled", async () => {
+    render(<TrainingReview />);
+    expect(await screen.findByText(/共 9 次完整紀錄/)).toBeInTheDocument();
+
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: /^刪除「11\/16 .*」的訓練紀錄$/,
+      })
+    );
+    expect(await screen.findByRole("alertdialog")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "取消" }));
+
+    await waitFor(() =>
+      expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument()
+    );
+    expect(history.deleteFn).not.toHaveBeenCalled();
+    expect(screen.getAllByTestId("history-item")).toHaveLength(5);
+    expect(screen.getByText(/共 9 次完整紀錄/)).toBeInTheDocument();
+  });
+
+  it("removes the record and refreshes review and summary after a confirmed delete", async () => {
+    const pages = historyFixture();
+    history.summaryFn
+      .mockReset()
+      .mockResolvedValueOnce(pages.summary)
+      .mockResolvedValueOnce({ ...pages.summary, totalSessions: 8 });
+    history.reviewFn
+      .mockReset()
+      .mockResolvedValueOnce(review.initial)
+      .mockResolvedValueOnce({
+        ...review.initial,
+        supportingMetrics: {
+          frequency: { value: 0, label: "本週訓練次數" },
+          volume: { value: 0, label: "本週訓練量" },
+        },
+      });
+    let finishDelete: (value: { success: boolean }) => void = () => {};
+    history.deleteFn.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finishDelete = resolve;
+      })
+    );
+
+    render(<TrainingReview />);
+    expect(await screen.findByText(/共 9 次完整紀錄/)).toBeInTheDocument();
+
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: /^刪除「11\/16 .*」的訓練紀錄$/,
+      })
+    );
+    fireEvent.click(
+      await screen.findByRole("button", { name: "刪除紀錄" })
+    );
+
+    await waitFor(() =>
+      expect(history.deleteFn).toHaveBeenCalledWith("workout-1")
+    );
+    const pendingDelete = screen.getByRole("button", { name: "刪除中…" });
+    expect(pendingDelete).toBeDisabled();
+    fireEvent.click(pendingDelete);
+    expect(history.deleteFn).toHaveBeenCalledTimes(1);
+
+    finishDelete({ success: true });
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("button", {
+          name: /^刪除「11\/16 .*」的訓練紀錄$/,
+        })
+      ).not.toBeInTheDocument()
+    );
+    expect(screen.getAllByTestId("history-item")).toHaveLength(4);
+    expect(await screen.findByText(/共 8 次完整紀錄/)).toBeInTheDocument();
+    expect(history.reviewFn).toHaveBeenCalledTimes(2);
+    expect(history.summaryFn).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps the record and shows an error when deletion fails", async () => {
+    history.deleteFn.mockRejectedValueOnce(new Error("D1 unavailable"));
+
+    render(<TrainingReview />);
+    expect(await screen.findByText(/共 9 次完整紀錄/)).toBeInTheDocument();
+
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: /^刪除「11\/16 .*」的訓練紀錄$/,
+      })
+    );
+    fireEvent.click(
+      await screen.findByRole("button", { name: "刪除紀錄" })
+    );
+
+    expect(
+      await screen.findByText("刪除訓練紀錄失敗，請重試。")
+    ).toBeInTheDocument();
+    expect(screen.getAllByTestId("history-item")).toHaveLength(5);
+    expect(screen.getByText(/共 9 次完整紀錄/)).toBeInTheDocument();
+    expect(history.reviewFn).toHaveBeenCalledTimes(1);
+    expect(history.summaryFn).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps pagination available after deleting every loaded record", async () => {
+    const singleRow = workout("workout-1", "2026-11-16T10:00:00.000Z");
+    const nextPage = {
+      workouts: [workout("workout-2", "2026-11-15T10:00:00.000Z")],
+      nextCursor: null,
+    };
+    history.historyFn
+      .mockReset()
+      .mockResolvedValueOnce({
+        workouts: [singleRow],
+        nextCursor: "next-page",
+      })
+      .mockResolvedValueOnce(nextPage);
+    history.summaryFn
+      .mockReset()
+      .mockResolvedValueOnce({ ...historyFixture().summary, totalSessions: 2 })
+      .mockResolvedValueOnce({ ...historyFixture().summary, totalSessions: 1 });
+
+    render(<TrainingReview />);
+    expect(await screen.findByText(/共 2 次完整紀錄/)).toBeInTheDocument();
+
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: /^刪除「11\/16 .*」的訓練紀錄$/,
+      })
+    );
+    fireEvent.click(
+      await screen.findByRole("button", { name: "刪除紀錄" })
+    );
+
+    expect(
+      await screen.findByText(
+        "目前載入的紀錄已刪除，仍有更早紀錄可載入。"
+      )
+    ).toBeInTheDocument();
+    expect(await screen.findByText(/共 1 次完整紀錄/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "載入更多" }));
+
+    await waitFor(() =>
+      expect(screen.getAllByTestId("history-item")).toHaveLength(1)
+    );
+    expect(history.historyFn).toHaveBeenLastCalledWith("next-page");
+    expect(
+      screen.getByRole("button", {
+        name: /^刪除「11\/15 .*」的訓練紀錄$/,
+      })
+    ).toBeInTheDocument();
+  });
+
+  it("shows refresh failure after deleting the last loaded record", async () => {
+    history.historyFn.mockReset().mockResolvedValueOnce({
+      workouts: [workout("workout-1", "2026-11-16T10:00:00.000Z")],
+      nextCursor: null,
+    });
+    history.summaryFn
+      .mockReset()
+      .mockResolvedValueOnce({ ...historyFixture().summary, totalSessions: 1 })
+      .mockRejectedValueOnce(new Error("summary unavailable"));
+
+    render(<TrainingReview />);
+    expect(await screen.findByText(/共 1 次完整紀錄/)).toBeInTheDocument();
+
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: /^刪除「11\/16 .*」的訓練紀錄$/,
+      })
+    );
+    fireEvent.click(
+      await screen.findByRole("button", { name: "刪除紀錄" })
+    );
+
+    expect(
+      await screen.findByText(
+        "紀錄已刪除，但重新整理統計失敗，請重新載入。"
+      )
+    ).toBeInTheDocument();
+    expect(screen.queryAllByTestId("history-item")).toHaveLength(0);
+  });
+
+  it("distinguishes same-day workouts in delete names and confirmation", async () => {
+    history.historyFn.mockReset().mockResolvedValueOnce({
+      workouts: [
+        workout("tie-b", "2026-11-12T10:00:00.000Z"),
+        workout("tie-a", "2026-11-12T10:00:00.000Z"),
+      ],
+      nextCursor: null,
+    });
+
+    render(<TrainingReview />);
+    const firstDelete = await screen.findByRole("button", {
+      name: "刪除「11/12 第 1 筆」的訓練紀錄",
+    });
+    expect(
+      screen.getByRole("button", {
+        name: "刪除「11/12 第 2 筆」的訓練紀錄",
+      })
+    ).toBeInTheDocument();
+
+    fireEvent.click(firstDelete);
+    expect(await screen.findByRole("alertdialog")).toHaveTextContent(
+      "「11/12 第 1 筆」的紀錄將不再計入訓練回顧與摘要。"
+    );
+    expect(history.deleteFn).not.toHaveBeenCalled();
   });
 
   it("shows a useful setup state without an active goal", async () => {
