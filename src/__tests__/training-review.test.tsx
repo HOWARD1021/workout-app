@@ -148,8 +148,13 @@ const dbState = vi.hoisted(() => ({
   prepareCalls: 0,
 }));
 
+const router = vi.hoisted(() => ({
+  push: vi.fn(),
+  replace: vi.fn(),
+}));
+
 vi.mock("next/navigation", () => ({
-  useRouter: () => ({ push: vi.fn() }),
+  useRouter: () => router,
 }));
 
 vi.mock("@/lib/auth", () => ({
@@ -437,6 +442,23 @@ describe("TrainingReview", () => {
     history.reviewFn.mockImplementation(async () => review.current!);
     history.deleteFn.mockReset();
     history.deleteFn.mockResolvedValue({ success: true });
+    router.push.mockReset();
+    router.replace.mockReset();
+  });
+
+  it("redirects home when an existing session cookie is invalid", async () => {
+    const actualApi = await vi.importActual<typeof import("@/lib/api")>(
+      "@/lib/api"
+    );
+    history.reviewFn.mockRejectedValueOnce(
+      new actualApi.ApiError(401, "Unauthorized", {
+        code: "AUTH_REQUIRED",
+      })
+    );
+
+    render(<TrainingReview />);
+
+    await waitFor(() => expect(router.replace).toHaveBeenCalledWith("/"));
   });
 
   it("prioritizes weekly progress, summary, curve, and focused timeline", async () => {

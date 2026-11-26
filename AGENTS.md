@@ -9,12 +9,11 @@ operational invariants before changing, diagnosing, or deploying production code
 
 ## Production
 
-- Canonical production URL: `https://louvrerobbery.uk`
+- Canonical production URL: `https://workout-app.ms04626730.workers.dev`
 - Cloudflare Worker script: `workout-app`
 - Cloudflare D1 database: `workout-db`
-- The custom domain is served by Worker routes for `louvrerobbery.uk/` and
-  `louvrerobbery.uk/*`. Do not replace the user-facing URL with a `workers.dev`,
-  `pages.dev`, or Vercel URL unless the user explicitly asks to change hosting.
+- The legacy custom domain `louvrerobbery.uk` is retired. Do not use it for user
+  verification, OAuth callbacks, or canonical links.
 - A `pages.dev` hostname can appear in Cloudflare DNS or diagnostics, but it is
   not the canonical production URL for user verification.
 
@@ -25,16 +24,18 @@ operational invariants before changing, diagnosing, or deploying production code
   Worker bundle, not a Pages static output.
 - Apply required remote D1 migrations before deploying code that depends on new
   tables or columns.
+- Keep the `BETTER_AUTH_URL` Worker secret and the Google OAuth authorized
+  redirect URI aligned with the canonical production URL.
 - Do not commit Cloudflare tokens, Better Auth secrets, or other credentials.
 
 ## Post-Deploy Verification
 
-Verify the custom domain, not only the worker subdomain:
+Verify the canonical Worker URL:
 
 ```bash
-curl -I https://louvrerobbery.uk/
-curl -i https://louvrerobbery.uk/api/health
-curl -i https://louvrerobbery.uk/api/goals/review
+curl -I https://workout-app.ms04626730.workers.dev/
+curl -i https://workout-app.ms04626730.workers.dev/api/health
+curl -i https://workout-app.ms04626730.workers.dev/api/goals/review
 ```
 
 Unauthenticated protected endpoints should return `401`, not `500`.

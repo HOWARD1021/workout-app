@@ -29,6 +29,38 @@ npx wrangler login
 ```
 瀏覽器會打開 Cloudflare OAuth 頁面，用 `ms04626730@gmail.com` 登入。
 
+## Google OAuth 正式設定
+
+正式 auth origin 必須使用：
+
+```text
+https://workout-app.ms04626730.workers.dev
+```
+
+Cloudflare Worker secret：
+
+```bash
+unset CLOUDFLARE_API_TOKEN
+printf '%s' 'https://workout-app.ms04626730.workers.dev' | \
+  CLOUDFLARE_ACCOUNT_ID=63198f63d50664023e78af2d617cea07 \
+  npx wrangler secret put BETTER_AUTH_URL --name workout-app
+```
+
+Google Cloud OAuth client 的 Authorized redirect URI 必須包含：
+
+```text
+https://workout-app.ms04626730.workers.dev/api/auth/callback/google
+```
+
+變更正式 origin 時，輪替 Better Auth signing secret 以撤銷舊 origin sessions：
+
+```bash
+unset CLOUDFLARE_API_TOKEN
+openssl rand -base64 48 | tr -d '\n' | \
+  CLOUDFLARE_ACCOUNT_ID=63198f63d50664023e78af2d617cea07 \
+  npx wrangler secret put BETTER_AUTH_SECRET --name workout-app
+```
+
 ## 部署步驟
 
 ### 1. Build + Deploy App
@@ -76,8 +108,8 @@ npm run local
 npm run db:local:setup
 ```
 
-## 已部署的 SQL Migrations
-依序：
+## SQL Migration 檔案順序
+依序執行尚未套用的檔案：
 1. `drizzle/migrations/0000_nosy_giant_girl.sql`
 2. `drizzle/migrations/0001_supreme_the_renegades.sql`
 3. `drizzle/seed.sql`
@@ -85,7 +117,17 @@ npm run db:local:setup
 5. `drizzle/0003_more_templates.sql`
 6. `drizzle/0004_achievements.sql`
 7. `drizzle/0005_friends.sql`
-8. `drizzle/0006_more_exercises.sql` ← 2026-03-28 新增
+8. `drizzle/0006_more_exercises.sql`
+9. `drizzle/0007_zoro_chest_template.sql`
+10. `drizzle/0008_exercise_i18n_images.sql`
+11. `drizzle/0009_fix_exercise_media_urls.sql`
+12. `drizzle/0010_workout_save_events.sql`
+13. `drizzle/0011_training_review_goals.sql`
+14. `drizzle/0012_workout_preferences.sql`
+15. `drizzle/0013_workout_logs_workout_id_index.sql`
+
+Wrangler 的 `d1 migrations apply` 找不到此 repo 的 `drizzle/` 目錄；請用
+`npx wrangler d1 execute workout-db --remote --file=<path>` 逐檔套用。
 
 ## 故障排除
 
@@ -97,9 +139,11 @@ npm run db:local:setup
 原因：wrangler.toml 的 database_id 和 account 不匹配。
 解法：確認用正確的 Account ID deploy。
 
-### Build 成功但 deploy 失敗 (Pages Authentication error)
-原因：`npm run deploy` 用的是 Pages deploy，Token 可能沒有 Pages 權限。
-解法：改用 `npx wrangler deploy`（Workers deploy），不走 Pages。
+### Build 成功但 deploy 失敗
+原因：`npm run deploy` 已透過 OpenNext 部署 Cloudflare Worker，但 Cloudflare token 缺少
+Workers 或 D1 權限，或 Account ID 不正確。
+解法：確認使用 `ms04626730@gmail.com` 的 Account ID，再執行 `npm run deploy:cf`；
+不要改用 `wrangler pages deploy .open-next`。
 
 ### React 19 "setState synchronously within an effect"
 原因：React 19 strict mode 不允許在 useEffect 中同步呼叫多個 setState。

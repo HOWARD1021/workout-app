@@ -9,15 +9,45 @@
 
 ## 正式環境
 
-- **正式網址**: `https://louvrerobbery.uk`
+- **正式網址**: `https://workout-app.ms04626730.workers.dev`
 - **Cloudflare Worker**: `workout-app`
 - **D1 Database**: `workout-db`
-- **Custom domain route**: `louvrerobbery.uk/` 與 `louvrerobbery.uk/*` 皆指向
-  `workout-app`
+- **Google OAuth callback**: `https://workout-app.ms04626730.workers.dev/api/auth/callback/google`
 
-不要把 `workers.dev`、`pages.dev` 或 Vercel 網址當成使用者驗收網址，除非是刻意做底層診斷。
-Cloudflare DNS/診斷裡可能會看到 `pages.dev` hostname；正式驗收仍以 `https://louvrerobbery.uk`
-為準。
+`louvrerobbery.uk` 已停用，不得作為使用者驗收、OAuth callback 或文件中的現行正式網址。
+`pages.dev` 或 Vercel 也不是這個專案的正式部署入口。
+
+## Google OAuth
+
+Better Auth 的正式 origin 由 Worker secret `BETTER_AUTH_URL` 決定。變更正式網址時，
+必須同步更新 secret 與 Google Cloud OAuth client 的 Authorized redirect URI。
+
+```bash
+unset CLOUDFLARE_API_TOKEN
+printf '%s' 'https://workout-app.ms04626730.workers.dev' | \
+  CLOUDFLARE_ACCOUNT_ID=63198f63d50664023e78af2d617cea07 \
+  npx wrangler secret put BETTER_AUTH_URL --name workout-app
+```
+
+Google Cloud Console 的 Authorized redirect URI 必須包含：
+
+```text
+https://workout-app.ms04626730.workers.dev/api/auth/callback/google
+```
+
+更新 secret 後建立新登入請求，確認 Google URL 的 `redirect_uri` 指向上述 callback。
+更換 origin 後，舊網域的 session cookie 不會沿用，使用者需要在 Workers.dev 重新登入；
+既有 D1 帳號與訓練資料不受影響。舊網域的 `localStorage`（例如尚未同步的訓練草稿）
+不會跨 origin 搬移。
+
+變更正式 origin 時也應輪替 Better Auth signing secret，讓舊 origin 的 session 立即失效：
+
+```bash
+unset CLOUDFLARE_API_TOKEN
+openssl rand -base64 48 | tr -d '\n' | \
+  CLOUDFLARE_ACCOUNT_ID=63198f63d50664023e78af2d617cea07 \
+  npx wrangler secret put BETTER_AUTH_SECRET --name workout-app
+```
 
 ## 部署方式
 
@@ -35,9 +65,9 @@ Cloudflare Worker bundle，不是 Pages 靜態網站輸出；Pages 上傳會讓 
 ### 部署後驗證
 
 ```bash
-curl -I https://louvrerobbery.uk/
-curl -i https://louvrerobbery.uk/api/health
-curl -i https://louvrerobbery.uk/api/goals/review
+curl -I https://workout-app.ms04626730.workers.dev/
+curl -i https://workout-app.ms04626730.workers.dev/api/health
+curl -i https://workout-app.ms04626730.workers.dev/api/goals/review
 ```
 
 `/api/goals/review` 是受保護 API；未登入時應回 `401`，不應回 `500`。
@@ -55,6 +85,7 @@ curl -i https://louvrerobbery.uk/api/goals/review
 npx wrangler d1 execute workout-db --remote --file=./drizzle/0010_workout_save_events.sql
 npx wrangler d1 execute workout-db --remote --file=./drizzle/0011_training_review_goals.sql
 npx wrangler d1 execute workout-db --remote --file=./drizzle/0012_workout_preferences.sql
+npx wrangler d1 execute workout-db --remote --file=./drizzle/0013_workout_logs_workout_id_index.sql
 ```
 
 正式環境請設定 `WORKOUT_APP_VERSION`（建議使用 commit SHA）與
@@ -96,11 +127,13 @@ wrangler d1 execute workout-db --local --file=./drizzle/0002_seed_templates.sql
 
 ### 遠端資料庫
 ```bash
-# 執行 migration
-wrangler d1 migrations apply workout-db --remote
+# 這個 repo 的 migration 放在 drizzle/，不是 Wrangler 預設的 migrations/。
+# 依序執行尚未套用的檔案：
+npx wrangler d1 execute workout-db --remote --file=./drizzle/0012_workout_preferences.sql
+npx wrangler d1 execute workout-db --remote --file=./drizzle/0013_workout_logs_workout_id_index.sql
 
 # 執行 seed
-wrangler d1 execute workout-db --remote --file=./drizzle/seed.sql
+npx wrangler d1 execute workout-db --remote --file=./drizzle/seed.sql
 ```
 
 ## 常見問題

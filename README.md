@@ -38,5 +38,6 @@ Pages. Use:
 npm run deploy:cf
 ```
 
-Production runs at `https://louvrerobbery.uk`. See [DEPLOYMENT.md](./DEPLOYMENT.md)
-for the Worker, D1, migration, and verification details.
+Production runs at `https://workout-app.ms04626730.workers.dev`. See
+[DEPLOYMENT.md](./DEPLOYMENT.md) for the Worker, D1, OAuth, migration, and
+verification details.

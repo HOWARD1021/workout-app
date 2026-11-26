@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ArrowLeft,
   CalendarCheck,
@@ -26,6 +26,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import {
+  ApiError,
   getWorkoutSummaryDateParams,
   goalsApi,
   workoutsApi,
@@ -337,11 +338,14 @@ function HistoricalTraining({
 
 export default function TrainingReview() {
   const router = useRouter();
+  const replaceRoute = useRef(router.replace);
+  replaceRoute.current = router.replace;
   const workout = useWorkout({ optional: true });
   const exercises = workout?.exercises ?? [];
   const [review, setReview] = useState<TrainingReviewData | null>(null);
   const [workouts, setWorkouts] = useState<Workout[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [historyCount, setHistoryCount] = useState(0);
   const [historyCursor, setHistoryCursor] = useState<string | null>(null);
   const [loadingMoreHistory, setLoadingMoreHistory] = useState(false);
@@ -376,6 +380,16 @@ export default function TrainingReview() {
         setWorkouts(firstPage.workouts);
         setHistoryCursor(firstPage.nextCursor);
         setHistoryCount(nextSummary?.totalSessions ?? 0);
+      } catch (error) {
+        if (cancelled) return;
+        if (
+          error instanceof ApiError &&
+          (error.status === 401 || error.code === "AUTH_REQUIRED")
+        ) {
+          replaceRoute.current("/");
+          return;
+        }
+        setLoadError("載入訓練回顧失敗，請重試。");
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -440,7 +454,9 @@ export default function TrainingReview() {
     }
   }, [deleteTarget, deletingId]);
 
-  if (loading || !review) return <div className="flex min-h-screen items-center justify-center bg-[#f7f7f9] text-[#73747c]">載入訓練回顧…</div>;
+  if (loading) return <div className="flex min-h-screen items-center justify-center bg-[#f7f7f9] text-[#73747c]">載入訓練回顧…</div>;
+  if (loadError) return <div className="flex min-h-screen flex-col items-center justify-center gap-4 bg-[#f7f7f9] px-6 text-center text-[#73747c]"><p>{loadError}</p><Button variant="outline" onClick={() => router.push("/")}>返回首頁</Button></div>;
+  if (!review) return <div className="flex min-h-screen items-center justify-center bg-[#f7f7f9] text-[#73747c]">載入訓練回顧…</div>;
   const goal = review.activeGoal;
   const summary = review.progressSummary;
   const deltaLabel = summary?.delta === null || summary?.delta === undefined ? "尚無本週觀察值" : `${summary.delta >= 0 ? "+" : ""}${formatValue(summary.delta, goal?.type || "strength")} 相較基準`;

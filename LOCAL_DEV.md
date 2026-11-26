@@ -53,6 +53,7 @@ GOOGLE_CLIENT_SECRET=your-google-client-secret
 
 Google Cloud Console 的 Authorized redirect URI 請加入：
 - `http://localhost:8788/api/auth/callback/google`
+- `https://workout-app.ms04626730.workers.dev/api/auth/callback/google`
 
 ### 重置本地資料庫
 ```bash
@@ -88,6 +89,6 @@ kill <PID>
 
 ## 部署
 ```bash
-# 部署到 Cloudflare Pages
-npm run deploy
+# 建置並部署 OpenNext Worker 到 Cloudflare Workers
+npm run deploy:cf
 ```
