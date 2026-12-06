@@ -469,7 +469,7 @@ export default function WorkoutLogger() {
             <Button
               className="bg-[#111111] text-white hover:bg-[#242424]"
               onClick={() => void finishWorkout()}
-              disabled={exerciseBlocks.length === 0 || isFinishing}
+              disabled={exerciseBlocks.length === 0 || !startTime || isFinishing}
               aria-busy={isFinishing}
             >
               {isFinishing ? "儲存中..." : "Finish"}
@@ -493,7 +493,9 @@ export default function WorkoutLogger() {
                   {templateInfo ? templateInfo.name : "自由訓練"}
                 </h2>
                 <p className="text-[#6f6f78] text-sm">
-                  {startTime?.toLocaleDateString()} - {formatTime(elapsedTime)}
+                  {startTime
+                    ? `${startTime.toLocaleDateString()} - ${formatTime(elapsedTime)}`
+                    : "尚未開始計時 · 輸入重量或次數後開始"}
                   {templateInfo?.muscleGroup && (
                     <span className="ml-2 rounded-full bg-[#e9f8ee] px-2 py-0.5 text-xs text-[#248a3d]">
                       {templateInfo.muscleGroup}

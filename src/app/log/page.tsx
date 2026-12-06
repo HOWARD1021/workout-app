@@ -14,15 +14,19 @@ function LogPageContent() {
   const {
     isRestored,
     isWorkoutActive,
+    startTime,
     completedSummary,
     startWorkout,
     clearCompletedSummary,
   } = useWorkout();
 
-  // Start a new workout only after restore is complete and no active workout exists
+  // Open a workout after restore. A workout that has already started is left
+  // alone; an unstarted one is only replaced when an explicit template or a
+  // pending dashboard start asks for it (startWorkout ignores a bare re-open).
   useEffect(() => {
     if (!isRestored) return;
-    if (!isWorkoutActive && !completedSummary) {
+    if (completedSummary) return;
+    if (!isWorkoutActive || !startTime) {
       startWorkout(templateId ?? undefined);
     }
   }, [isRestored]); // eslint-disable-line react-hooks/exhaustive-deps
