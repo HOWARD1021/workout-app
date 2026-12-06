@@ -393,7 +393,17 @@ export function WorkoutProvider({
   useEffect(() => {
     if (restoredRef.current) return;
     restoredRef.current = true;
-    const saved = pendingWorkoutStarts.has(userId) ? null : loadSession(storageKey);
+    let saved = pendingWorkoutStarts.has(userId) ? null : loadSession(storageKey);
+    if (saved) {
+      // A session that sat for 2h+ with nothing completed was started by accident
+      // (e.g. just opening /log). Drop it instead of resurrecting a ghost timer.
+      const startedAt = new Date(saved.startTimeISO).getTime();
+      const hasProgress = saved.exerciseBlocks.some((b) => b.sets.some((s) => s.completed));
+      if (Number.isNaN(startedAt) || (!hasProgress && Date.now() - startedAt >= TIMEOUT_MS)) {
+        saveSession(storageKey, null);
+        saved = null;
+      }
+    }
     if (saved) {
       setIsWorkoutActive(true);
       setExerciseBlocks(saved.exerciseBlocks);
@@ -771,6 +781,8 @@ export function WorkoutProvider({
       stopRestTimer();
       initializationRef.current++;
       setIsWorkoutActive(false);
+      setStartTime(null);
+      setElapsedTime(0);
       setCompletedSummary(summary);
       setShowTimeoutPrompt(false);
       setShowClosePrompt(false);
@@ -816,6 +828,26 @@ export function WorkoutProvider({
     setShowClosePrompt(false);
     setSaveError(null);
     saveSession(storageKey, null);
+  }, [storageKey, stopRestTimer]);
+
+  // Another tab/PWA window finished or discarded the shared session: stop this tab's timer too.
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => {
+      if (e.key !== storageKey || e.newValue !== null) return;
+      if (finishInProgressRef.current) return;
+      initializationRef.current++;
+      stopRestTimer();
+      setIsWorkoutActive(false);
+      setExerciseBlocks([]);
+      setStartTime(null);
+      setElapsedTime(0);
+      setTemplateId(null);
+      setShowTimeoutPrompt(false);
+      setShowClosePrompt(false);
+      setSaveError(null);
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
   }, [storageKey, stopRestTimer]);
 
   const requestCloseWorkout = useCallback(() => {

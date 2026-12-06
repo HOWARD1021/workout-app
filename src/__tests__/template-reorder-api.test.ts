@@ -334,7 +334,7 @@ describe("workout template reorder write-back", () => {
           storedBlock("block-a", "exercise-a"),
           storedBlock("block-b", "exercise-b"),
         ],
-        startTimeISO: "2026-11-16T00:00:00.000Z",
+        startTimeISO: new Date().toISOString(),
         templateId: "template-1",
       })
     );

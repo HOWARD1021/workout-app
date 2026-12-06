@@ -102,7 +102,7 @@ describe("workout finish flow", () => {
             ],
           },
         ],
-        startTimeISO: "2026-07-14T08:00:00.000Z",
+        startTimeISO: new Date().toISOString(),
         templateId: null,
       })
     );
@@ -341,7 +341,7 @@ describe("workout finish flow", () => {
       "workout-active-session:user-1",
       JSON.stringify({
         exerciseBlocks: [],
-        startTimeISO: "2026-07-14T08:00:00.000Z",
+        startTimeISO: new Date().toISOString(),
         templateId: null,
       })
     );
