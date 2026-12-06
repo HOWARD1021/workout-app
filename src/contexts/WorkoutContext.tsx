@@ -251,6 +251,7 @@ export function WorkoutProvider({
   const [isRestored, setIsRestored] = useState(false);
   const autoFinishTimerRef = useRef<NodeJS.Timeout | null>(null);
   const finishInProgressRef = useRef(false);
+  const timerRunningRef = useRef(false);
   const templateOrderWriteChainRef = useRef(Promise.resolve());
 
   // ── Exercise list ──
@@ -405,6 +406,7 @@ export function WorkoutProvider({
       }
     }
     if (saved) {
+      timerRunningRef.current = true;
       setIsWorkoutActive(true);
       setExerciseBlocks(saved.exerciseBlocks);
       setStartTime(new Date(saved.startTimeISO));
@@ -431,11 +433,11 @@ export function WorkoutProvider({
 
   // ── Warn before closing tab ──
   useEffect(() => {
-    if (!isWorkoutActive) return;
+    if (!isWorkoutActive || !startTime) return;
     const handler = (e: BeforeUnloadEvent) => { e.preventDefault(); };
     window.addEventListener("beforeunload", handler);
     return () => window.removeEventListener("beforeunload", handler);
-  }, [isWorkoutActive]);
+  }, [isWorkoutActive, startTime]);
 
   // ── Timeout check: show prompt after 2 hours ──
   useEffect(() => {
@@ -468,8 +470,11 @@ export function WorkoutProvider({
   useEffect(() => {
     if (!isWorkoutActive || !startTime) return;
     // Immediate sync
-    setElapsedTime(Math.floor((Date.now() - startTime.getTime()) / 1000));
+    if (timerRunningRef.current) {
+      setElapsedTime(Math.floor((Date.now() - startTime.getTime()) / 1000));
+    }
     const interval = setInterval(() => {
+      if (!timerRunningRef.current) return;
       setElapsedTime(Math.floor((Date.now() - startTime.getTime()) / 1000));
     }, 1000);
     return () => clearInterval(interval);
@@ -515,7 +520,7 @@ export function WorkoutProvider({
     const handleVisibility = () => {
       if (document.visibilityState !== "visible") return;
       // Sync elapsed time
-      if (isWorkoutActive && startTime) {
+      if (isWorkoutActive && startTime && timerRunningRef.current) {
         setElapsedTime(Math.floor((Date.now() - startTime.getTime()) / 1000));
       }
       // Sync rest timer
@@ -599,13 +604,19 @@ export function WorkoutProvider({
       return;
     }
     const pendingStart = pendingWorkoutStarts.get(userId);
+    // Re-opening /log must not wipe an unstarted workout unless the athlete
+    // chose a template or a dashboard start is waiting to be applied.
+    if (isWorkoutActive && !startTime && tid === undefined && !pendingStart) {
+      return;
+    }
     pendingWorkoutStarts.delete(userId);
     if (tid === undefined && pendingStart) tid = pendingStart.templateId;
     const initialization = ++initializationRef.current;
     const restChoice = restChoiceRef.current;
     const blocksChanged = blocksChangedRef.current;
+    timerRunningRef.current = false;
     setIsWorkoutActive(true);
-    setStartTime(new Date());
+    setStartTime(null);
     setElapsedTime(0);
     setExerciseBlocks([]);
     setTemplateId(tid || null);
@@ -673,7 +684,7 @@ export function WorkoutProvider({
         void initializeTemplate(preferences.defaultTemplateId);
       }
     })();
-  }, [exercises, updateTemplateUsage, pathname, userId]);
+  }, [exercises, updateTemplateUsage, pathname, userId, isWorkoutActive, startTime]);
 
   const calculateSummary = useCallback((prs?: ExercisePR[]): WorkoutSummary => {
     let totalVolume = 0;
@@ -780,6 +791,7 @@ export function WorkoutProvider({
       const summary = calculateSummary(currentPRs);
       stopRestTimer();
       initializationRef.current++;
+      timerRunningRef.current = false;
       setIsWorkoutActive(false);
       setStartTime(null);
       setElapsedTime(0);
@@ -817,6 +829,7 @@ export function WorkoutProvider({
 
   const discardWorkout = useCallback(() => {
     initializationRef.current++;
+    timerRunningRef.current = false;
     stopRestTimer();
     setIsWorkoutActive(false);
     setExerciseBlocks([]);
@@ -836,6 +849,7 @@ export function WorkoutProvider({
       if (e.key !== storageKey || e.newValue !== null) return;
       if (finishInProgressRef.current) return;
       initializationRef.current++;
+      timerRunningRef.current = false;
       stopRestTimer();
       setIsWorkoutActive(false);
       setExerciseBlocks([]);
@@ -882,6 +896,12 @@ export function WorkoutProvider({
     [fetchForExercise]
   );
 
+  // The workout clock only starts once the athlete actually logs something.
+  const beginTimer = useCallback(() => {
+    timerRunningRef.current = true;
+    setStartTime((previous) => previous ?? new Date());
+  }, []);
+
   const addSet = useCallback((blockIndex: number) => {
     blocksChangedRef.current++;
     setExerciseBlocks((prev) => {
@@ -926,6 +946,10 @@ export function WorkoutProvider({
       field: "weight" | "reps",
       value: string
     ) => {
+      const parsedValue = value === "" ? null : parseFloat(value);
+      if (parsedValue !== null && Number.isFinite(parsedValue)) {
+        beginTimer();
+      }
       setExerciseBlocks((prev) =>
         prev.map((b, bi) => {
           if (bi !== blockIndex) return b;
@@ -933,13 +957,13 @@ export function WorkoutProvider({
             ...b,
             sets: b.sets.map((s, si) => {
               if (si !== setIndex) return s;
-              return { ...s, [field]: value === "" ? null : parseFloat(value) };
+              return { ...s, [field]: parsedValue };
             }),
           };
         })
       );
     },
-    []
+    [beginTimer]
   );
 
   const toggleSetComplete = useCallback(
@@ -970,6 +994,7 @@ export function WorkoutProvider({
 
       // Start rest timer & auto-fill next set when completing
       if (!set.completed) {
+        beginTimer();
         startRestTimerFn(defaultRestTime);
 
         const nextSetIndex = setIndex + 1;
@@ -992,7 +1017,7 @@ export function WorkoutProvider({
         }
       }
     },
-    [exerciseBlocks, defaultRestTime, startRestTimerFn]
+    [beginTimer, exerciseBlocks, defaultRestTime, startRestTimerFn]
   );
 
   const updateBlockNote = useCallback((blockIndex: number, note: string) => {
@@ -1092,7 +1117,7 @@ export function WorkoutProvider({
     <WorkoutContext.Provider value={value}>
       {children}
       {/* Active workout banner — shown outside /log when workout is active */}
-      {isWorkoutActive && pathname !== "/log" && (
+      {isWorkoutActive && startTime && pathname !== "/log" && (
         <ActiveWorkoutBanner
           elapsedTime={elapsedTime}
           restTimer={restTimer}

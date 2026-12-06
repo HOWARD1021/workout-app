@@ -22,9 +22,36 @@ vi.mock("@/hooks/useWorkoutTemplates", () => ({
 }));
 
 function WorkoutPage() {
-  const { startWorkout, startRestTimer, restTimer, isWorkoutActive } = useWorkout();
+  const { startWorkout, startRestTimer, restTimer, isWorkoutActive, setExerciseBlocks, updateSet } =
+    useWorkout();
   return <>
-    <button onClick={() => { startWorkout(); startRestTimer(60); }}>start</button>
+    <button
+      onClick={() => {
+        startWorkout();
+        setExerciseBlocks([
+          {
+            id: "block-1",
+            exercise: {
+              id: "exercise-1",
+              name: "Bench Press",
+              nameZh: null,
+              type: "Strength",
+              muscleGroup: "Chest",
+              imageUrl: null,
+              gifUrl: null,
+              isCustom: false,
+              createdAt: null,
+              deletedAt: null,
+            },
+            sets: [{ set_order: 1, weight: null, reps: null, completed: false }],
+          },
+        ]);
+        updateSet(0, 0, "weight", "50");
+        startRestTimer(60);
+      }}
+    >
+      start
+    </button>
     <span>{isWorkoutActive ? "active" : "inactive"}</span>
     <span>remaining {restTimer}</span>
   </>;
@@ -41,6 +68,10 @@ beforeEach(() => {
     removeItem: (key: string) => storage.delete(key),
   });
   vi.spyOn(api.exercisesApi, "list").mockResolvedValue([]);
+  vi.spyOn(api.workoutPreferencesApi, "get").mockResolvedValue({
+    defaultRestSeconds: 90,
+    defaultTemplateId: null,
+  });
 });
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
