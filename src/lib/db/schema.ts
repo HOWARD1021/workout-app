@@ -84,6 +84,8 @@ export const exercises = sqliteTable("exercises", {
   imageUrl: text("image_url"),
   gifUrl: text("gif_url"),
   isCustom: integer("is_custom", { mode: "boolean" }).default(true),
+  // NULL = built-in catalog exercise (visible to everyone); otherwise owned by this user
+  userId: text("user_id").references(() => user.id, { onDelete: "cascade" }),
   createdAt: text("created_at").default(sql`(datetime('now'))`),
   deletedAt: text("deleted_at"),
 });

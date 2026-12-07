@@ -1,9 +1,17 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { ArrowLeft, Dumbbell, Search, Plus, Eye } from "lucide-react";
 import { exercisesApi, type Exercise } from "@/lib/api";
 import { useRouter } from "next/navigation";
@@ -11,6 +19,24 @@ import ExerciseImageDialog from "@/components/ExerciseImageDialog";
 import { useTranslation, useI18n } from "@/lib/i18n";
 import { useWorkout } from "@/contexts/WorkoutContext";
 import { useSession } from "@/lib/auth-client";
+
+const TYPE_OPTIONS = [
+  { value: "Strength", zh: "力量", en: "Strength" },
+  { value: "Cardio", zh: "有氧", en: "Cardio" },
+  { value: "Flexibility", zh: "柔韌", en: "Flexibility" },
+  { value: "Other", zh: "其他", en: "Other" },
+] as const;
+
+const MUSCLE_OPTIONS = [
+  { value: "Chest", zh: "胸", en: "Chest" },
+  { value: "Back", zh: "背", en: "Back" },
+  { value: "Legs", zh: "腿", en: "Legs" },
+  { value: "Shoulders", zh: "肩", en: "Shoulders" },
+  { value: "Arms", zh: "手臂", en: "Arms" },
+  { value: "Core", zh: "核心", en: "Core" },
+  { value: "Full Body", zh: "全身", en: "Full Body" },
+  { value: "Other", zh: "其他", en: "Other" },
+] as const;
 
 export default function ExercisesPage() {
   const router = useRouter();
@@ -40,6 +66,10 @@ export default function ExercisesPage() {
   const exercises = workout?.exercises ?? anonymousExercises;
   const loading = workout?.isExercisesLoading ?? (isPending || anonymousLoading);
   const [searchQuery, setSearchQuery] = useState("");
+  const [createOpen, setCreateOpen] = useState(false);
+  const [newExercise, setNewExercise] = useState({ name: "", type: "Strength", muscleGroup: "Other" });
+  const [createError, setCreateError] = useState<string | null>(null);
+  const [creating, setCreating] = useState(false);
   const [imageDialog, setImageDialog] = useState<{
     open: boolean;
     name: string;
@@ -72,6 +102,39 @@ export default function ExercisesPage() {
       </div>
     );
   }
+
+  const handleCreateExercise = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const name = newExercise.name.trim();
+    if (!name) {
+      setCreateError(isZh ? "請輸入動作名稱" : "Please enter an exercise name");
+      return;
+    }
+    setCreating(true);
+    setCreateError(null);
+    try {
+      await exercisesApi.create({
+        name,
+        type: newExercise.type,
+        muscle_group: newExercise.muscleGroup,
+      });
+      if (workout) {
+        await workout.reloadExercises();
+      } else {
+        setAnonymousExercises(await exercisesApi.list());
+      }
+      setNewExercise({ name: "", type: "Strength", muscleGroup: "Other" });
+      setCreateOpen(false);
+    } catch (error) {
+      setCreateError(
+        error instanceof Error && error.message
+          ? error.message
+          : isZh ? "新增失敗，請稍後再試" : "Failed to add exercise, please try again"
+      );
+    } finally {
+      setCreating(false);
+    }
+  };
 
   return (
     <div className="min-h-screen bg-[#F7F7F7]">
@@ -164,14 +227,93 @@ export default function ExercisesPage() {
           imageUrl={imageDialog.imageUrl}
         />
 
-        {/* Add Exercise Button (placeholder) */}
-        <Button
-          className="w-full bg-[#1CB0F6] hover:bg-[#0A9AD6] text-white py-6"
-          disabled
-        >
-          <Plus className="h-5 w-5 mr-2" />
-          {t("exercises.addCustom")}
-        </Button>
+        {/* Custom exercises require a signed-in user */}
+        {session && (
+          <Button
+            className="w-full bg-[#1CB0F6] hover:bg-[#0A9AD6] text-white py-6"
+            onClick={() => {
+              setCreateError(null);
+              setCreateOpen(true);
+            }}
+          >
+            <Plus className="h-5 w-5 mr-2" />
+            {t("exercises.addCustom")}
+          </Button>
+        )}
+
+        <Dialog open={createOpen} onOpenChange={setCreateOpen}>
+          <DialogContent>
+            <form onSubmit={handleCreateExercise} className="space-y-4">
+              <DialogHeader>
+                <DialogTitle>{t("exercises.addCustom")}</DialogTitle>
+                <DialogDescription>
+                  {isZh ? "只有你看得到自訂動作。名稱需與其他動作不同。" : "Custom exercises are only visible to you. Names must be unique."}
+                </DialogDescription>
+              </DialogHeader>
+
+              <div className="space-y-1">
+                <label className="text-sm font-medium" htmlFor="custom-exercise-name">
+                  {isZh ? "動作名稱" : "Exercise name"}
+                </label>
+                <Input
+                  id="custom-exercise-name"
+                  value={newExercise.name}
+                  maxLength={60}
+                  autoFocus
+                  onChange={(e) => setNewExercise((prev) => ({ ...prev, name: e.target.value }))}
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <label className="text-sm font-medium" htmlFor="custom-exercise-type">
+                    {isZh ? "類型" : "Type"}
+                  </label>
+                  <select
+                    id="custom-exercise-type"
+                    className="h-9 w-full rounded-md border bg-white px-3 text-sm"
+                    value={newExercise.type}
+                    onChange={(e) => setNewExercise((prev) => ({ ...prev, type: e.target.value }))}
+                  >
+                    {TYPE_OPTIONS.map((option) => (
+                      <option key={option.value} value={option.value}>
+                        {isZh ? option.zh : option.en}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="space-y-1">
+                  <label className="text-sm font-medium" htmlFor="custom-exercise-muscle">
+                    {isZh ? "部位" : "Muscle group"}
+                  </label>
+                  <select
+                    id="custom-exercise-muscle"
+                    className="h-9 w-full rounded-md border bg-white px-3 text-sm"
+                    value={newExercise.muscleGroup}
+                    onChange={(e) => setNewExercise((prev) => ({ ...prev, muscleGroup: e.target.value }))}
+                  >
+                    {MUSCLE_OPTIONS.map((option) => (
+                      <option key={option.value} value={option.value}>
+                        {isZh ? option.zh : option.en}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              {createError && <p className="text-sm text-red-600" role="alert">{createError}</p>}
+
+              <DialogFooter>
+                <Button type="button" variant="ghost" onClick={() => setCreateOpen(false)} disabled={creating}>
+                  {t("common.cancel")}
+                </Button>
+                <Button type="submit" disabled={creating} className="bg-[#58CC02] hover:bg-[#46A302] text-white">
+                  {creating ? (isZh ? "儲存中..." : "Saving...") : (isZh ? "儲存" : "Save")}
+                </Button>
+              </DialogFooter>
+            </form>
+          </DialogContent>
+        </Dialog>
       </div>
     </div>
   );
