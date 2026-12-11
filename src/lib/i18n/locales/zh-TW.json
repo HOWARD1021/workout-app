@@ -64,6 +64,10 @@
   "templates": {
     "title": "訓練模板",
     "create": "新增模板",
+    "createCustom": "建立自訂訓練菜單",
+    "templateUnavailable": "此菜單無法載入，請改選其他菜單或建立新菜單。",
+    "openSelector": "選擇訓練菜單",
+    "saveFailed": "儲存菜單失敗，請檢查網路後重試。",
     "selectTemplate": "選擇訓練模板 🦆",
     "startEmpty": "開始空白訓練",
     "recentlyUsed": "最近使用",

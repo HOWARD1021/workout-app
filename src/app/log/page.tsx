@@ -1,35 +1,39 @@
 "use client";
 
-import { Suspense, useEffect } from "react";
+import { Suspense, useEffect, useState } from "react";
+import { Button } from "@/components/ui/button";
 import WorkoutLogger from "@/components/WorkoutLogger";
 import WorkoutComplete from "@/components/WorkoutComplete";
+import TemplateSelector from "@/components/TemplateSelector";
 import { useWorkout } from "@/contexts/WorkoutContext";
 import { useSearchParams, useRouter } from "next/navigation";
 import { useSession } from "@/lib/auth-client";
+import { useTranslation } from "@/lib/i18n";
 
 function LogPageContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const templateId = searchParams.get("template");
+  const templateId = searchParams.get("template")?.trim() || null;
+  const [selectorOpen, setSelectorOpen] = useState(true);
   const {
     isRestored,
+    isResolvingWorkout,
+    templateLoadError,
     isWorkoutActive,
     startTime,
     completedSummary,
     startWorkout,
     clearCompletedSummary,
   } = useWorkout();
+  const { t } = useTranslation();
 
-  // Open a workout after restore. A workout that has already started is left
-  // alone; an unstarted one is only replaced when an explicit template or a
-  // pending dashboard start asks for it (startWorkout ignores a bare re-open).
   useEffect(() => {
     if (!isRestored) return;
     if (completedSummary) return;
     if (!isWorkoutActive || !startTime) {
       startWorkout(templateId ?? undefined);
     }
-  }, [isRestored]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [isRestored, templateId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (completedSummary) {
     return (
@@ -43,11 +47,38 @@ function LogPageContent() {
     );
   }
 
-  if (!isWorkoutActive) {
+  if (!isRestored || isResolvingWorkout) {
     return (
       <div className="min-h-screen bg-white flex items-center justify-center">
-        <div className="text-gray-400">Starting workout...</div>
+        <div className="text-gray-400">{t("common.loading")}</div>
       </div>
+    );
+  }
+
+  if (!isWorkoutActive) {
+    return (
+      <>
+        <TemplateSelector
+          open={selectorOpen}
+          onOpenChange={setSelectorOpen}
+          keepOpenOnSelect
+          onSelectTemplate={(selectedTemplateId) =>
+            startWorkout(selectedTemplateId)
+          }
+          onStartEmpty={() => startWorkout(null)}
+          templateUnavailable={templateLoadError}
+        />
+        {!selectorOpen && (
+          <div className="flex min-h-screen items-center justify-center bg-[#f2f2f7] p-5">
+            <Button
+              onClick={() => setSelectorOpen(true)}
+              className="rounded-2xl border-[3px] border-b-[6px] border-[#58CC02] bg-white px-6 py-5 font-bold text-[#2d7f06] hover:bg-[#f5fff0]"
+            >
+              {t("templates.openSelector")}
+            </Button>
+          </div>
+        )}
+      </>
     );
   }
 

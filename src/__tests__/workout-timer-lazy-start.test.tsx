@@ -9,6 +9,7 @@ import {
   workoutPreferencesApi,
   workoutsApi,
 } from "@/lib/api";
+import { I18nProvider } from "@/lib/i18n";
 
 const navigation = vi.hoisted(() => ({ pathname: "/log", push: vi.fn(), replace: vi.fn() }));
 vi.mock("next/navigation", () => ({
@@ -147,26 +148,30 @@ describe("lazy workout timer start", () => {
     vi.unstubAllGlobals();
   });
 
-  it("opens /log without starting, persisting, showing the active banner or the 2h timeout", async () => {
+  it("opens the selector on /log without a default instead of starting a free workout", async () => {
     vi.useFakeTimers();
     const view = render(
-      <WorkoutProvider userId="timer-user">
-        <LogPage />
-        <TimerProbe />
-      </WorkoutProvider>
+      <I18nProvider>
+        <WorkoutProvider userId="timer-user">
+          <LogPage />
+          <TimerProbe />
+        </WorkoutProvider>
+      </I18nProvider>
     );
 
     await flushEffects();
-    await waitForState(() => timerState().active === true, "log screen did not open");
-    expect(screen.getByRole("button", { name: "Finish" })).toBeDisabled();
-    expect(timerState()).toMatchObject({ startTime: null, elapsedTime: 0 });
+    await waitForState(() => Boolean(screen.queryByRole("dialog")), "template selector did not open");
+    expect(timerState()).toMatchObject({ active: false, startTime: null, elapsedTime: 0 });
+    expect(screen.queryByRole("button", { name: "Finish" })).not.toBeInTheDocument();
     expect(localStorage.getItem(STORAGE_KEY)).toBeNull();
 
     navigation.pathname = "/";
     view.rerender(
-      <WorkoutProvider userId="timer-user">
-        <TimerProbe />
-      </WorkoutProvider>
+      <I18nProvider>
+        <WorkoutProvider userId="timer-user">
+          <TimerProbe />
+        </WorkoutProvider>
+      </I18nProvider>
     );
     expect(screen.queryByRole("button", { name: /運動中/ })).not.toBeInTheDocument();
 
@@ -268,25 +273,29 @@ describe("lazy workout timer start", () => {
     expect(localStorage.getItem(STORAGE_KEY)).toBeNull();
   });
 
-  it("loads a template chosen on the dashboard after leaving an unstarted workout", async () => {
+  it("loads a dashboard template after a bare log visit showed the selector", async () => {
     vi.useFakeTimers();
     const view = render(
-      <WorkoutProvider userId="timer-user">
-        <LogPage />
-        <TimerProbe />
-      </WorkoutProvider>
+      <I18nProvider>
+        <WorkoutProvider userId="timer-user">
+          <LogPage />
+          <TimerProbe />
+        </WorkoutProvider>
+      </I18nProvider>
     );
 
     await flushEffects();
-    await waitForState(() => timerState().active === true, "log screen did not open");
-    expect(timerState()).toMatchObject({ startTime: null, elapsedTime: 0 });
+    await waitForState(() => Boolean(screen.queryByRole("dialog")), "template selector did not open");
+    expect(timerState()).toMatchObject({ active: false, startTime: null, elapsedTime: 0 });
 
     navigation.pathname = "/";
     view.rerender(
-      <WorkoutProvider userId="timer-user">
-        <DashboardStart />
-        <TimerProbe />
-      </WorkoutProvider>
+      <I18nProvider>
+        <WorkoutProvider userId="timer-user">
+          <DashboardStart />
+          <TimerProbe />
+        </WorkoutProvider>
+      </I18nProvider>
     );
     await act(async () => {
       fireEvent.click(screen.getByText("pick-template"));
@@ -295,10 +304,12 @@ describe("lazy workout timer start", () => {
 
     navigation.pathname = "/log";
     view.rerender(
-      <WorkoutProvider userId="timer-user">
-        <LogPage />
-        <TimerProbe />
-      </WorkoutProvider>
+      <I18nProvider>
+        <WorkoutProvider userId="timer-user">
+          <LogPage />
+          <TimerProbe />
+        </WorkoutProvider>
+      </I18nProvider>
     );
     await waitForTemplate();
     expect(timerState()).toMatchObject({ startTime: null, elapsedTime: 0 });
@@ -308,9 +319,11 @@ describe("lazy workout timer start", () => {
   it("keeps an unstarted workout when returning to /log without a new start", async () => {
     vi.useFakeTimers();
     const view = render(
-      <WorkoutProvider userId="timer-user">
-        <TimerActions />
-      </WorkoutProvider>
+      <I18nProvider>
+        <WorkoutProvider userId="timer-user">
+          <TimerActions />
+        </WorkoutProvider>
+      </I18nProvider>
     );
 
     await act(async () => {
@@ -325,17 +338,21 @@ describe("lazy workout timer start", () => {
 
     navigation.pathname = "/";
     view.rerender(
-      <WorkoutProvider userId="timer-user">
-        <TimerProbe />
-      </WorkoutProvider>
+      <I18nProvider>
+        <WorkoutProvider userId="timer-user">
+          <TimerProbe />
+        </WorkoutProvider>
+      </I18nProvider>
     );
 
     navigation.pathname = "/log";
     view.rerender(
-      <WorkoutProvider userId="timer-user">
-        <LogPage />
-        <TimerProbe />
-      </WorkoutProvider>
+      <I18nProvider>
+        <WorkoutProvider userId="timer-user">
+          <LogPage />
+          <TimerProbe />
+        </WorkoutProvider>
+      </I18nProvider>
     );
     await flushEffects();
 

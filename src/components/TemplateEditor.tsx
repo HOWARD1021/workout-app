@@ -20,6 +20,7 @@ import {
 } from "@/components/ui/dialog";
 import { Card, CardContent } from "@/components/ui/card";
 import { Plus, Trash2, GripVertical, Save, X } from "lucide-react";
+import { useTranslation } from "@/lib/i18n";
 
 interface Exercise {
   id: string;
@@ -77,8 +78,11 @@ export function TemplateEditor({
   const [muscleGroup, setMuscleGroup] = useState("");
   const [templateExercises, setTemplateExercises] = useState<TemplateExercise[]>([]);
   const [saving, setSaving] = useState(false);
+  const [saveFailed, setSaveFailed] = useState(false);
+  const { t } = useTranslation();
 
   useEffect(() => {
+    setSaveFailed(false);
     if (initialData) {
       setName(initialData.name);
       setDescription(initialData.description || "");
@@ -129,6 +133,7 @@ export function TemplateEditor({
     if (templateExercises.length === 0) return;
     if (templateExercises.some((e) => !e.exercise_id)) return;
 
+    setSaveFailed(false);
     setSaving(true);
     try {
       await onSave({
@@ -138,6 +143,8 @@ export function TemplateEditor({
         exercises: templateExercises,
       });
       onClose();
+    } catch {
+      setSaveFailed(true);
     } finally {
       setSaving(false);
     }
@@ -338,6 +345,12 @@ export function TemplateEditor({
               </div>
             )}
           </div>
+
+          {saveFailed && (
+            <p role="alert" className="text-sm font-semibold text-destructive">
+              {t("templates.saveFailed")}
+            </p>
+          )}
 
           {/* Actions */}
           <div className="flex justify-end gap-2 pt-4 border-t">

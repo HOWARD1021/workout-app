@@ -14,6 +14,8 @@ import {
   useWorkoutTemplates,
   type WorkoutTemplate,
 } from "@/hooks/useWorkoutTemplates";
+import { TemplateEditor } from "@/components/TemplateEditor";
+import { useWorkout } from "@/contexts/WorkoutContext";
 import DuckMascot from "./DuckMascot";
 import { useTranslation } from "@/lib/i18n";
 
@@ -22,6 +24,8 @@ interface TemplateSelectorProps {
   onOpenChange: (open: boolean) => void;
   onSelectTemplate: (templateId: string) => void;
   onStartEmpty: () => void;
+  templateUnavailable?: boolean;
+  keepOpenOnSelect?: boolean;
 }
 
 export default function TemplateSelector({
@@ -29,10 +33,14 @@ export default function TemplateSelector({
   onOpenChange,
   onSelectTemplate,
   onStartEmpty,
+  templateUnavailable = false,
+  keepOpenOnSelect = false,
 }: TemplateSelectorProps) {
-  const { templates, loading } = useWorkoutTemplates();
+  const { templates, loading, createTemplate } = useWorkoutTemplates();
   const [searchQuery, setSearchQuery] = useState("");
+  const [editorOpen, setEditorOpen] = useState(false);
   const { t } = useTranslation();
+  const exercises = useWorkout({ optional: true })?.exercises ?? [];
 
   const filteredTemplates = templates.filter((t) =>
     t.name.toLowerCase().includes(searchQuery.toLowerCase())
@@ -40,12 +48,41 @@ export default function TemplateSelector({
 
   const handleSelect = (template: WorkoutTemplate) => {
     onSelectTemplate(template.id);
-    onOpenChange(false);
+    if (!keepOpenOnSelect) onOpenChange(false);
   };
 
   const handleStartEmpty = () => {
     onStartEmpty();
     onOpenChange(false);
+  };
+
+  const handleCreateTemplate = async (template: {
+    name: string;
+    description: string;
+    muscle_group: string;
+    exercises: Array<{
+      exercise_id: string;
+      default_sets: number;
+      default_reps: number | null;
+      default_weight: number | null;
+    }>;
+  }) => {
+    await createTemplate(
+      template.name,
+      template.exercises.map((exercise) => ({
+        exercise_id: exercise.exercise_id,
+        default_sets: exercise.default_sets,
+        ...(exercise.default_reps === null
+          ? {}
+          : { default_reps: exercise.default_reps }),
+        ...(exercise.default_weight === null
+          ? {}
+          : { default_weight: exercise.default_weight }),
+      })),
+      template.description,
+      false,
+      template.muscle_group
+    );
   };
 
   // Template card component
@@ -106,6 +143,14 @@ export default function TemplateSelector({
 
         {/* Templates Grid */}
         <div className="flex-1 overflow-y-auto px-5 pb-4 pt-2">
+          {templateUnavailable && (
+            <p
+              role="alert"
+              className="mb-3 rounded-xl border-2 border-[#ff8c42] bg-[#fff4ec] px-4 py-3 text-sm font-semibold text-[#91420d]"
+            >
+              {t("templates.templateUnavailable")}
+            </p>
+          )}
           {loading ? (
             <div className="py-12 text-center text-[#8e8e93]">{t("common.loading")}</div>
           ) : filteredTemplates.length === 0 && !searchQuery ? (
@@ -131,7 +176,15 @@ export default function TemplateSelector({
         </div>
 
         {/* Start Empty Button */}
-        <div className="border-t border-[#d7d7dc] bg-[#f9f9fb]/90 p-5 backdrop-blur-xl">
+        <div className="space-y-2 border-t border-[#d7d7dc] bg-[#f9f9fb]/90 p-5 backdrop-blur-xl">
+          <Button
+            variant="outline"
+            className="w-full rounded-2xl border-[3px] border-b-[6px] border-[#58CC02] bg-white py-6 font-bold text-[#2d7f06] hover:bg-[#f5fff0]"
+            onClick={() => setEditorOpen(true)}
+          >
+            <Plus className="mr-2 h-5 w-5" />
+            {t("templates.createCustom")}
+          </Button>
           <Button
             className="w-full py-6"
             onClick={handleStartEmpty}
@@ -141,6 +194,17 @@ export default function TemplateSelector({
           </Button>
         </div>
       </DialogContent>
+      <TemplateEditor
+        open={editorOpen}
+        onClose={() => setEditorOpen(false)}
+        onSave={handleCreateTemplate}
+        exercises={exercises.map((exercise) => ({
+          id: exercise.id,
+          name: exercise.name,
+          type: exercise.type || "Other",
+          muscleGroup: exercise.muscleGroup || "Other",
+        }))}
+      />
     </Dialog>
   );
 }

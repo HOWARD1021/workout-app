@@ -54,6 +54,8 @@ export interface WorkoutSummary {
 interface WorkoutContextValue {
   // State
   isRestored: boolean;
+  isResolvingWorkout: boolean;
+  templateLoadError: boolean;
   isWorkoutActive: boolean;
   isFinishing: boolean;
   saveError: string | null;
@@ -249,6 +251,8 @@ export function WorkoutProvider({
   const [showTimeoutPrompt, setShowTimeoutPrompt] = useState(false);
   const [showClosePrompt, setShowClosePrompt] = useState(false);
   const [isRestored, setIsRestored] = useState(false);
+  const [isResolvingWorkout, setIsResolvingWorkout] = useState(false);
+  const [templateLoadError, setTemplateLoadError] = useState(false);
   const autoFinishTimerRef = useRef<NodeJS.Timeout | null>(null);
   const finishInProgressRef = useRef(false);
   const timerRunningRef = useRef(false);
@@ -609,12 +613,39 @@ export function WorkoutProvider({
     if (isWorkoutActive && !startTime && tid === undefined && !pendingStart) {
       return;
     }
-    pendingWorkoutStarts.delete(userId);
     if (tid === undefined && pendingStart) tid = pendingStart.templateId;
+    pendingWorkoutStarts.delete(userId);
+
+    if (tid === undefined) {
+      const initialization = ++initializationRef.current;
+      setIsResolvingWorkout(true);
+      setTemplateLoadError(false);
+      void (async () => {
+        let preferences = { defaultRestSeconds: 90, defaultTemplateId: null as string | null };
+        try {
+          preferences = await resolveWithin(
+            workoutPreferencesApi.get(),
+            WORKOUT_PREFERENCES_TIMEOUT_MS,
+            preferences,
+          );
+        } catch {
+          // Without a saved default, let the athlete choose a template.
+        }
+        if (initialization !== initializationRef.current) return;
+        setIsResolvingWorkout(false);
+        if (preferences.defaultTemplateId) {
+          startWorkout(preferences.defaultTemplateId);
+        }
+      })();
+      return;
+    }
+
     const initialization = ++initializationRef.current;
     const restChoice = restChoiceRef.current;
     const blocksChanged = blocksChangedRef.current;
     timerRunningRef.current = false;
+    setIsResolvingWorkout(Boolean(tid));
+    setTemplateLoadError(false);
     setIsWorkoutActive(true);
     setStartTime(null);
     setElapsedTime(0);
@@ -654,11 +685,20 @@ export function WorkoutProvider({
           });
         setTemplateId(selectedTemplate);
         setExerciseBlocks(blocks);
+        setIsResolvingWorkout(false);
         void updateTemplateUsage(selectedTemplate);
       } catch {
         if (initialization !== initializationRef.current) return;
         templateFailed = true;
         setTemplateId(null);
+        setExerciseBlocks([]);
+        setIsWorkoutActive(false);
+        setStartTime(null);
+        setElapsedTime(0);
+        setSubmissionId(null);
+        setTemplateLoadError(true);
+        setIsResolvingWorkout(false);
+        timerRunningRef.current = false;
         if (restChoice === restChoiceRef.current) updateDefaultRestTime(90);
       }
     };
@@ -680,9 +720,6 @@ export function WorkoutProvider({
       const seconds = !templateFailed && [30, 60, 90, 120, 180].includes(preferences.defaultRestSeconds)
         ? preferences.defaultRestSeconds : 90;
       if (restChoice === restChoiceRef.current) updateDefaultRestTime(seconds);
-      if (tid === undefined && preferences.defaultTemplateId && blocksChanged === blocksChangedRef.current) {
-        void initializeTemplate(preferences.defaultTemplateId);
-      }
     })();
   }, [exercises, updateTemplateUsage, pathname, userId, isWorkoutActive, startTime]);
 
@@ -1074,6 +1111,8 @@ export function WorkoutProvider({
   // ── Context value ──
   const value: WorkoutContextValue = {
     isRestored,
+    isResolvingWorkout,
+    templateLoadError,
     isWorkoutActive,
     isFinishing,
     saveError,

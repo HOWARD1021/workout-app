@@ -27,7 +27,7 @@ function WorkoutPage() {
   return <>
     <button
       onClick={() => {
-        startWorkout();
+        startWorkout(null);
         setExerciseBlocks([
           {
             id: "block-1",

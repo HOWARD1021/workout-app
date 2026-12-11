@@ -64,6 +64,10 @@
   "templates": {
     "title": "Workout Templates",
     "create": "New Template",
+    "createCustom": "Create a custom workout plan",
+    "templateUnavailable": "This plan could not be loaded. Choose another plan or create a new one.",
+    "openSelector": "Choose a workout plan",
+    "saveFailed": "Could not save the plan. Check your connection and try again.",
     "selectTemplate": "Choose a Template 🦆",
     "startEmpty": "Start Empty Workout",
     "recentlyUsed": "Recently Used",
