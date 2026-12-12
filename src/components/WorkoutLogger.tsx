@@ -67,6 +67,9 @@ import { useWorkout, type ExerciseBlock } from "@/contexts/WorkoutContext";
 import DuckMascot from "./DuckMascot";
 import ExerciseImageDialog from "./ExerciseImageDialog";
 import RestTimerDialog from "./RestTimerDialog";
+import CreateExerciseDialog from "./CreateExerciseDialog";
+
+const MUSCLE_FILTERS = ["Chest", "Back", "Legs", "Shoulders", "Arms", "Core", "Full Body"];
 
 // Sortable Exercise Card Component
 function SortableExerciseCard({
@@ -290,6 +293,7 @@ export default function WorkoutLogger() {
     isFinishing,
     templateInfo,
     exercises,
+    reloadExercises,
     getPrevious,
     addExercise: ctxAddExercise,
     addSet,
@@ -313,6 +317,7 @@ export default function WorkoutLogger() {
 
   // UI-only local state
   const [showExercisePicker, setShowExercisePicker] = useState(false);
+  const [showCreateExercise, setShowCreateExercise] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [imageDialog, setImageDialog] = useState<{
     open: boolean;
@@ -402,6 +407,11 @@ export default function WorkoutLogger() {
     await ctxAddExercise(exercise);
     setShowExercisePicker(false);
     setSearchQuery("");
+  };
+
+  const handleExerciseCreated = async (exercise: Exercise) => {
+    await reloadExercises();
+    await handleAddExercise(exercise);
   };
 
   const handleDragEnd = (event: DragEndEvent) => {
@@ -742,7 +752,7 @@ export default function WorkoutLogger() {
 
           {/* Muscle Group Filter Tabs */}
           <div className="px-4 pb-2 flex gap-1.5 overflow-x-auto scrollbar-hide">
-            {["All", "Chest", "Back", "Legs", "Shoulders", "Arms", "Core", "Full Body"].map((mg) => (
+            {["All", ...MUSCLE_FILTERS].map((mg) => (
               <button
                 key={mg}
                 onClick={() => setSearchQuery(mg === "All" ? "" : mg)}
@@ -785,10 +795,37 @@ export default function WorkoutLogger() {
                   </div>
                 </div>
               ))}
+              {filteredExercises.length === 0 && (
+                <p className="py-6 text-center text-sm text-[#8e8e93]">
+                  找不到符合的動作 / No matching exercises
+                </p>
+              )}
             </div>
+          </div>
+
+          <div className="border-t border-[#e5e5ea] p-3">
+            <Button
+              type="button"
+              className="w-full bg-[#1CB0F6] hover:bg-[#0A9AD6] text-white"
+              onClick={() => setShowCreateExercise(true)}
+            >
+              <Plus className="h-4 w-4 mr-2" />
+              {searchQuery && !MUSCLE_FILTERS.includes(searchQuery)
+                ? `新增「${searchQuery}」 / Add "${searchQuery}"`
+                : "新增自訂動作 / Add custom exercise"}
+            </Button>
           </div>
         </DialogContent>
       </Dialog>
+
+      {showCreateExercise && (
+        <CreateExerciseDialog
+          open
+          onOpenChange={setShowCreateExercise}
+          initialName={searchQuery && !MUSCLE_FILTERS.includes(searchQuery) ? searchQuery : ""}
+          onCreated={handleExerciseCreated}
+        />
+      )}
     </div>
   );
 }

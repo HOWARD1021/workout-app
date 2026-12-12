@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { WorkoutProvider, useWorkout } from "@/contexts/WorkoutContext";
 import WorkoutLogger from "@/components/WorkoutLogger";
+import { I18nProvider } from "@/lib/i18n";
 import * as api from "@/lib/api";
 import { toast } from "sonner";
 
@@ -295,6 +296,35 @@ describe("workout finish flow", () => {
       }),
       { signal: expect.any(AbortSignal) }
     );
+  });
+
+  it("creates a missing exercise from the picker and keeps the current sets", async () => {
+    const name = "Hip Abductor";
+    const create = vi.spyOn(api.exercisesApi, "create").mockResolvedValue({
+      ...mockExercise, id: "custom-1", name, nameZh: null, muscleGroup: "Legs", isCustom: true,
+    });
+    render(
+      <I18nProvider>
+        <WorkoutProvider userId="user-1">
+          <WorkoutLogger />
+        </WorkoutProvider>
+      </I18nProvider>
+    );
+    await act(async () => { await Promise.resolve(); });
+    fireEvent.click(screen.getByRole("button", { name: "Add Exercise" }));
+    fireEvent.change(screen.getByPlaceholderText("Search exercises..."), { target: { value: name } });
+    fireEvent.click(screen.getByRole("button", { name: /Hip Abductor/ }));
+    expect(screen.getByRole("textbox")).toHaveValue(name);
+    fireEvent.change(screen.getByLabelText(/部位|Muscle group/), { target: { value: "Legs" } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /儲存|Save/ }));
+    });
+    expect(create).toHaveBeenCalledWith({ name, type: "Strength", muscle_group: "Legs" });
+    expect(screen.getByText(name)).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    const draft = JSON.parse(localStorage.getItem("workout-active-session:user-1")!);
+    expect(draft.exerciseBlocks).toHaveLength(2);
+    expect(draft.exerciseBlocks[0].sets[0]).toMatchObject({ weight: 80, reps: 8, completed: true });
   });
 
   it("returns to the dashboard without finishing or discarding the workout", async () => {
